@@ -49,14 +49,29 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
 - The PO page and the receipt dialog open `PriceGuardDialog` on a 422 or 409 answer. A refusal lists the lines to fix. A confirmation asks for a reason and resends.
 - A new PO line no longer copies a price quoted in another unit when it can't convert it. The price is left blank, and a purchase unit missing from the tenant's units list raises a warning.
 
+### treasury-api, ledger rounding (bc0a0dd3)
+- The urban-loft balance sheet was out by 0.01 (Assets 8,893,837.14 against 8,893,837.13). Ledger lines held sub-cent amounts, and the report rounds each account before totalling.
+- `ledger.roundLinesToMinorUnit` now rounds every new journal line in `createDraftEntry` to its currency's minor unit, taking the decimal places from the shared `httpware/money` table. It puts the residual on the largest line of the short side, so the entry still balances to the cent. Foreign-currency entries are left as they are.
+- A backfill (script 11) rounded the 7,524 existing sub-cent lines in 6 tenants the same way. The largest single move was 0.005. The backup is `ledger_transactions_bk_round_20261201`.
+
 ## Shipped
-- inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), treasury-api bbc51ba5, pos-api 40b877b6.
+- inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), 0d627b2; treasury-api bbc51ba5, bc0a0dd3; pos-api 40b877b6; inventory-ui 35105a1.
 
 ## Data repair
 - **Urban Loft menu (done 2026-12-01):** prices, renames and the new items from the printed menus and the client's confirmation, with backups `*_bk_ul_menu_20261201`.
-- **Bills, payments and adjustments:** fixed with kubectl and raw SQL once this code is deployed (backup tables, dry run, one transaction, verify). Progress is tracked in the session plan.
+- **Bills, payments and adjustments (done 2026-12-01, after the deploy):** 17 SQL steps through kubectl. Each step ran as a dry run first and then for real, with backup tables `*_bk_ul_20261201*`. The scripts and run logs are kept in `D:\tmp\urbanloft_repair_20261201`.
+  - 12 open inflated bills: 58,532,920 down to 147,364. 7 paid inflated bills: 3,915,500 down to 40,724, with the 3,895,417 excess put back into the cash drawer account.
+  - 9 under-billed bills raised by 4,341.82. The 9 phantom receipt bills were voided and their stock taken back out (998 kg of cheese slice, 1,016 kg of red capsicum, 2 kg of yellow capsicum).
+  - The July duplicate BILL-000001 was voided. Cumin on PO-578 was set to 100 g (the phantom 99,900 g came off stock). The PO-584 peanuts were set to the 275 g pack price.
+  - 143 unit-error adjustments and 14 judged ones were rescaled, revalued or voided at the source.
+  - The manual revaluation journals 005799 to 005801 (26 Sep) corrected the same adjustments by hand, so they were reversed rather than counted twice.
+  - Result: the trial balance foots, every journal balances, every bill's paid amount matches its payments, and Inventory 1500 is 1,264,896 against a stock value of 0.6M to 3.2M.
 
 ## Open
-- Urban Loft bills, payments, Mosses credits, adjustments and phantom receipts: the scripts are drafted and checked read-only, but not yet run.
+- Vendor bill and other document amounts can still carry sub-cent fractions (for example a bill total of 1,112.003455). Their journals now post at cents. Rounding the documents themselves at the source with money.Round2 is a follow-up.
+- Recipe costs: press "Recalculate all recipe costs" on Recipes, Health for urban-loft. I didn't call the endpoint, because it needs a signed-in user.
+- Inventory 1500 (1.26M) is still between the lot value (0.63M) and on-hand × item cost (3.2M). Some item costs and lots are still scaled to the wrong unit (sugar at 6.02 per g, for example), so a final adjusting entry waits until those are cleaned up.
+- 19 adjustments need the client's answer. 8 are negative-stock resets that point to recipe quantities in g read as kg. 6 are write-offs with no purchases on record. 5 are unclear quantities (mozzarella, Blue Curacao, chicken burger, apples). The list is in audit.md, next to the scripts.
+- The cheese and capsicum PO lines still read as fully received. The 41 PO-level bills with no goods receipt link were not compared.
 - The kitchen and bar have to confirm the BOMs cloned for the new menu items.
 - 30 sellable goods and the Camino Blanco bottle still have no cost. These are filled from their latest lots during the repair.
