@@ -25,6 +25,7 @@ import (
 	entunit "github.com/bengobox/inventory-service/internal/ent/unit"
 	"github.com/bengobox/inventory-service/internal/modules/approvals"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
+	"github.com/bengobox/inventory-service/internal/modules/stock"
 )
 
 // ─── Purchase Orders ──────────────────────────────────────────────────────────
@@ -231,14 +232,17 @@ func (h *InventoryExtrasHandler) GetPurchaseOrder(w http.ResponseWriter, r *http
 	itemNames := make(map[uuid.UUID]string)
 	itemSKUs := make(map[uuid.UUID]string)
 	itemCurrentPrice := make(map[uuid.UUID]*float64)
+	itemByID := make(map[uuid.UUID]*ent.Item)
 	if len(itemIDs) > 0 {
 		items, _ := h.orm.Item.Query().
 			Where(entitem.IDIn(itemIDs...)).
+			WithUnits().
 			All(r.Context())
 		for _, it := range items {
 			itemNames[it.ID] = it.Name
 			itemSKUs[it.ID] = it.Sku
 			itemCurrentPrice[it.ID] = it.MaxSellingPrice
+			itemByID[it.ID] = it
 		}
 	}
 
@@ -285,6 +289,11 @@ func (h *InventoryExtrasHandler) GetPurchaseOrder(w http.ResponseWriter, r *http
 		TaxCode          string  `json:"tax_code,omitempty"`
 		TaxRate          float64 `json:"tax_rate,omitempty"`
 		PriceIncludesTax bool    `json:"price_includes_tax,omitempty"`
+		// StockUnit is the item's stock unit and StockUnitsPerUnit how many of it one ordered
+		// unit holds (1 kg = 1000 g), so the receipt screen compares costs in one unit. 1 when
+		// the line is in the stock unit or the units cannot be bridged.
+		StockUnit         string  `json:"stock_unit,omitempty"`
+		StockUnitsPerUnit float64 `json:"stock_units_per_unit"`
 	}
 
 	lines := make([]lineDTO, 0, len(po.Edges.Lines))
@@ -292,6 +301,17 @@ func (h *InventoryExtrasHandler) GetPurchaseOrder(w http.ResponseWriter, r *http
 		var unitAbbr string
 		if l.UnitID != nil {
 			unitAbbr = unitAbbrs[*l.UnitID]
+		}
+		stockUnit, perUnit := "", 1.0
+		if it := itemByID[l.ItemID]; it != nil {
+			if it.Edges.Units != nil {
+				stockUnit = it.Edges.Units.Abbreviation
+			}
+			if unitAbbr != "" && (it.UnitID == nil || l.UnitID == nil || *it.UnitID != *l.UnitID) {
+				if conv, ok := stock.ConvertToStockUnit(it, 1, unitAbbr); ok && conv > 0 {
+					perUnit = conv
+				}
+			}
 		}
 		lines = append(lines, lineDTO{
 			ID:                  l.ID,
@@ -311,6 +331,8 @@ func (h *InventoryExtrasHandler) GetPurchaseOrder(w http.ResponseWriter, r *http
 			TaxCode:             l.TaxCode,
 			TaxRate:             l.TaxRate,
 			PriceIncludesTax:    l.PriceIncludesTax,
+			StockUnit:           stockUnit,
+			StockUnitsPerUnit:   perUnit,
 		})
 	}
 
