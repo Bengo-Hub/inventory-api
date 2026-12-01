@@ -159,6 +159,9 @@ func (TenantInventoryConfig) Fields() []ent.Field {
 		field.JSON("label_print_defaults", LabelPrintDefaults{}).
 			Optional().
 			Comment("Tenant's preferred label template/format for barcode printing (format, template, rotate) — see barcode.LabelTemplateByName"),
+		field.JSON("settings", map[string]any{}).
+			Optional().
+			Comment("Open tenant settings bag for tunables that need no column of their own, e.g. price_guard.warn_factor / price_guard.block_factor (tenantconfig.PriceGuard)"),
 		field.Time("created_at").
 			Default(time.Now).
 			Immutable(),

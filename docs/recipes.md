@@ -94,7 +94,7 @@ by default availability is manual-only.
 
 ```
 effective_qty  = quantity × (1 + waste_percent / 100)
-ingredient_cost = effective_qty × item.cost_price
+ingredient_cost = effective_qty (in the stock unit) × cost per stock unit (stock.ItemCostPerStockUnit)
 total_cost     = Σ(ingredient_cost) for all ingredients
 cost_per_portion = total_cost / output_qty
 margin         = recipe.target_margin_percent ?? config.default_target_margin_percent ?? 30.0
@@ -104,6 +104,9 @@ suggested_price = cost_per_portion / (1 - margin / 100)
 Costs are recalculated by calling `RecalculateRecipeCosts(ctx, tenantID, recipeID)` in `internal/modules/recipes/costing.go`:
 - On every ingredient create/update/delete
 - After the seed runs (`recalculateAllRecipeCosts` in `cmd/seed/seed_recipes.go`)
+- After a goods receipt, a manual cost or purchase-data edit on an item, and a composite ingredient edit (`RecostAfterCommit`, detached, bounded retries)
+
+The cost per stock unit is the one rule valuation and consumption use: a measure-stocked ingredient whose cost_price is clearly per purchase unit (350 per kg on a gram item) is costed from its purchase data instead (2026-12-01, see sprints/sprint-purchase-units-and-price-guard.md).
 
 ---
 

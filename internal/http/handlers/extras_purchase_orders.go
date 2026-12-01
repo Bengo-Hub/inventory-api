@@ -408,6 +408,10 @@ type createPOInput struct {
 	PayTermDays               *int                `json:"pay_term_days"`
 	AdditionalShippingCharges float64             `json:"additional_shipping_charges"`
 	LineItems                 []createPOLineInput `json:"line_items"`
+	// ConfirmPriceDeviation accepts the price guard's warnings (prices far from the current cost);
+	// PriceDeviationReason is required with it and kept on the notes.
+	ConfirmPriceDeviation bool   `json:"confirm_price_deviation,omitempty"`
+	PriceDeviationReason  string `json:"price_deviation_reason,omitempty"`
 }
 
 // CreatePurchaseOrder handles POST /inventory/purchase-orders.
@@ -445,6 +449,15 @@ func (h *InventoryExtrasHandler) CreatePurchaseOrder(w http.ResponseWriter, r *h
 		writeError(w, http.StatusBadRequest, "MISSING_LINES", "at least one line item is required")
 		return
 	}
+	guard, gerr := h.checkPurchasePrices(r.Context(), tenantID, poLinesForGuard(req.LineItems))
+	if gerr != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to check purchase prices")
+		return
+	}
+	if writePriceGuard(w, guard, req.ConfirmPriceDeviation, req.PriceDeviationReason) {
+		return
+	}
+	req.Notes = appendNote(req.Notes, priceGuardNote(guard, req.PriceDeviationReason))
 	lineTaxes, err := h.resolvePOLineTaxes(r.Context(), tenantID, req.LineItems)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_TAX_CODE", err.Error())
@@ -624,6 +637,15 @@ func (h *InventoryExtrasHandler) AmendPurchaseOrder(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, "MISSING_LINES", "at least one line item is required")
 		return
 	}
+	guard, gerr := h.checkPurchasePrices(r.Context(), tenantID, poLinesForGuard(req.LineItems))
+	if gerr != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to check purchase prices")
+		return
+	}
+	if writePriceGuard(w, guard, req.ConfirmPriceDeviation, req.PriceDeviationReason) {
+		return
+	}
+	req.Notes = appendNote(req.Notes, priceGuardNote(guard, req.PriceDeviationReason))
 	lineTaxes, err := h.resolvePOLineTaxes(r.Context(), tenantID, req.LineItems)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_TAX_CODE", err.Error())

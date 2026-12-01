@@ -221,3 +221,10 @@ func (s *Service) persistStockLevelEvent(ctx context.Context, tx *ent.Tx, tenant
 			zap.String("item_id", itemID.String()), zap.String("event_type", eventType), zap.Error(err))
 	}
 }
+
+// ItemCostPerStockUnit is the exported form of itemCostPrice for other modules (recipe costing):
+// one rule for the cost of a stock unit everywhere, so a per-kg cost on a gram item can never
+// be multiplied by grams. The item's units edge should be loaded.
+func ItemCostPerStockUnit(itm *ent.Item) float64 {
+	return itemCostPrice(itm)
+}

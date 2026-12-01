@@ -143,7 +143,9 @@ func (s *Service) applyRecipeCosts(ctx context.Context, tenantID uuid.UUID, r *e
 		if converted, ok := stock.ConvertToStockUnit(ing.Edges.Item, effectiveQty, ing.UnitOfMeasure); ok {
 			qty = converted
 		}
-		totalCost += qty * *ing.Edges.Item.CostPrice
+		// Cost per stock unit through the shared rule (a per-kg price left on a gram item is
+		// rescaled from its purchase data), never the raw cost_price.
+		totalCost += qty * stock.ItemCostPerStockUnit(ing.Edges.Item)
 		hasCost = true
 	}
 

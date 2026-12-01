@@ -457,6 +457,12 @@ func (_c *TenantInventoryConfigCreate) SetNillableLabelPrintDefaults(v *schema.L
 	return _c
 }
 
+// SetSettings sets the "settings" field.
+func (_c *TenantInventoryConfigCreate) SetSettings(v map[string]interface{}) *TenantInventoryConfigCreate {
+	_c.mutation.SetSettings(v)
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *TenantInventoryConfigCreate) SetCreatedAt(v time.Time) *TenantInventoryConfigCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -906,6 +912,10 @@ func (_c *TenantInventoryConfigCreate) createSpec() (*TenantInventoryConfig, *sq
 	if value, ok := _c.mutation.LabelPrintDefaults(); ok {
 		_spec.SetField(tenantinventoryconfig.FieldLabelPrintDefaults, field.TypeJSON, value)
 		_node.LabelPrintDefaults = value
+	}
+	if value, ok := _c.mutation.Settings(); ok {
+		_spec.SetField(tenantinventoryconfig.FieldSettings, field.TypeJSON, value)
+		_node.Settings = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(tenantinventoryconfig.FieldCreatedAt, field.TypeTime, value)
@@ -1420,6 +1430,24 @@ func (u *TenantInventoryConfigUpsert) UpdateLabelPrintDefaults() *TenantInventor
 // ClearLabelPrintDefaults clears the value of the "label_print_defaults" field.
 func (u *TenantInventoryConfigUpsert) ClearLabelPrintDefaults() *TenantInventoryConfigUpsert {
 	u.SetNull(tenantinventoryconfig.FieldLabelPrintDefaults)
+	return u
+}
+
+// SetSettings sets the "settings" field.
+func (u *TenantInventoryConfigUpsert) SetSettings(v map[string]interface{}) *TenantInventoryConfigUpsert {
+	u.Set(tenantinventoryconfig.FieldSettings, v)
+	return u
+}
+
+// UpdateSettings sets the "settings" field to the value that was provided on create.
+func (u *TenantInventoryConfigUpsert) UpdateSettings() *TenantInventoryConfigUpsert {
+	u.SetExcluded(tenantinventoryconfig.FieldSettings)
+	return u
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (u *TenantInventoryConfigUpsert) ClearSettings() *TenantInventoryConfigUpsert {
+	u.SetNull(tenantinventoryconfig.FieldSettings)
 	return u
 }
 
@@ -2015,6 +2043,27 @@ func (u *TenantInventoryConfigUpsertOne) UpdateLabelPrintDefaults() *TenantInven
 func (u *TenantInventoryConfigUpsertOne) ClearLabelPrintDefaults() *TenantInventoryConfigUpsertOne {
 	return u.Update(func(s *TenantInventoryConfigUpsert) {
 		s.ClearLabelPrintDefaults()
+	})
+}
+
+// SetSettings sets the "settings" field.
+func (u *TenantInventoryConfigUpsertOne) SetSettings(v map[string]interface{}) *TenantInventoryConfigUpsertOne {
+	return u.Update(func(s *TenantInventoryConfigUpsert) {
+		s.SetSettings(v)
+	})
+}
+
+// UpdateSettings sets the "settings" field to the value that was provided on create.
+func (u *TenantInventoryConfigUpsertOne) UpdateSettings() *TenantInventoryConfigUpsertOne {
+	return u.Update(func(s *TenantInventoryConfigUpsert) {
+		s.UpdateSettings()
+	})
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (u *TenantInventoryConfigUpsertOne) ClearSettings() *TenantInventoryConfigUpsertOne {
+	return u.Update(func(s *TenantInventoryConfigUpsert) {
+		s.ClearSettings()
 	})
 }
 
@@ -2779,6 +2828,27 @@ func (u *TenantInventoryConfigUpsertBulk) UpdateLabelPrintDefaults() *TenantInve
 func (u *TenantInventoryConfigUpsertBulk) ClearLabelPrintDefaults() *TenantInventoryConfigUpsertBulk {
 	return u.Update(func(s *TenantInventoryConfigUpsert) {
 		s.ClearLabelPrintDefaults()
+	})
+}
+
+// SetSettings sets the "settings" field.
+func (u *TenantInventoryConfigUpsertBulk) SetSettings(v map[string]interface{}) *TenantInventoryConfigUpsertBulk {
+	return u.Update(func(s *TenantInventoryConfigUpsert) {
+		s.SetSettings(v)
+	})
+}
+
+// UpdateSettings sets the "settings" field to the value that was provided on create.
+func (u *TenantInventoryConfigUpsertBulk) UpdateSettings() *TenantInventoryConfigUpsertBulk {
+	return u.Update(func(s *TenantInventoryConfigUpsert) {
+		s.UpdateSettings()
+	})
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (u *TenantInventoryConfigUpsertBulk) ClearSettings() *TenantInventoryConfigUpsertBulk {
+	return u.Update(func(s *TenantInventoryConfigUpsert) {
+		s.ClearSettings()
 	})
 }
 

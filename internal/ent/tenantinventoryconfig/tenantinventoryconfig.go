@@ -79,6 +79,8 @@ const (
 	FieldDefaultTaxCode = "default_tax_code"
 	// FieldLabelPrintDefaults holds the string denoting the label_print_defaults field in the database.
 	FieldLabelPrintDefaults = "label_print_defaults"
+	// FieldSettings holds the string denoting the settings field in the database.
+	FieldSettings = "settings"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -122,6 +124,7 @@ var Columns = []string{
 	FieldPricesInclusiveOfTax,
 	FieldDefaultTaxCode,
 	FieldLabelPrintDefaults,
+	FieldSettings,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }

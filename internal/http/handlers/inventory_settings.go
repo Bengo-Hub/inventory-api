@@ -126,6 +126,8 @@ type inventorySettingsResponse struct {
 	// Label printing — tenant's saved default template/format for barcode label printing (see
 	// inventory-api/internal/modules/barcode.LabelTemplateByName for valid template names).
 	LabelPrintDefaults schema.LabelPrintDefaults `json:"label_print_defaults"`
+	// Settings is the open tunables bag (price_guard and similar).
+	Settings map[string]any `json:"settings,omitempty"`
 	UpdatedAt          string                    `json:"updated_at"`
 }
 
@@ -167,6 +169,7 @@ func toInventorySettingsResponse(c *ent.TenantInventoryConfig) inventorySettings
 		PricesInclusiveOfTax:           c.PricesInclusiveOfTax,
 		DefaultTaxCode:                 c.DefaultTaxCode,
 		LabelPrintDefaults:             c.LabelPrintDefaults,
+		Settings:                       c.Settings,
 		UpdatedAt:                      c.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 }
@@ -254,6 +257,8 @@ type updateInventorySettingsInput struct {
 	DefaultTaxCode                 *string                    `json:"default_tax_code"`
 	CostingMethod                  *string                    `json:"costing_method"`
 	LabelPrintDefaults             *schema.LabelPrintDefaults `json:"label_print_defaults"`
+	// Settings keys are merged into the stored bag; a key set to null is removed.
+	Settings map[string]any `json:"settings"`
 }
 
 // lockedSettingEnable returns the plan feature of the first gated toggle the request turns on
@@ -411,6 +416,24 @@ func (h *InventorySettingsHandler) PutSettings(w http.ResponseWriter, r *http.Re
 	}
 	if input.LabelPrintDefaults != nil {
 		upd = upd.SetLabelPrintDefaults(*input.LabelPrintDefaults)
+	}
+	if input.Settings != nil {
+		if perr := tenantconfig.ValidateSettings(input.Settings); perr != nil {
+			writeError(w, http.StatusBadRequest, "invalid_settings", perr.Error())
+			return
+		}
+		merged := make(map[string]any, len(cfg.Settings)+len(input.Settings))
+		for k, v := range cfg.Settings {
+			merged[k] = v
+		}
+		for k, v := range input.Settings {
+			if v == nil {
+				delete(merged, k)
+				continue
+			}
+			merged[k] = v
+		}
+		upd = upd.SetSettings(merged)
 	}
 
 	updated, err := upd.Save(r.Context())

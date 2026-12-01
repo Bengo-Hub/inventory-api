@@ -84,6 +84,8 @@ type TenantInventoryConfig struct {
 	DefaultTaxCode string `json:"default_tax_code,omitempty"`
 	// Tenant's preferred label template/format for barcode printing (format, template, rotate) — see barcode.LabelTemplateByName
 	LabelPrintDefaults schema.LabelPrintDefaults `json:"label_print_defaults,omitempty"`
+	// Open tenant settings bag for tunables that need no column of their own, e.g. price_guard.warn_factor / price_guard.block_factor (tenantconfig.PriceGuard)
+	Settings map[string]interface{} `json:"settings,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -96,7 +98,7 @@ func (*TenantInventoryConfig) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case tenantinventoryconfig.FieldUnitReorderDefaults, tenantinventoryconfig.FieldLabelPrintDefaults:
+		case tenantinventoryconfig.FieldUnitReorderDefaults, tenantinventoryconfig.FieldLabelPrintDefaults, tenantinventoryconfig.FieldSettings:
 			values[i] = new([]byte)
 		case tenantinventoryconfig.FieldEnableLowStockNotifications, tenantinventoryconfig.FieldEnableExpiryNotifications, tenantinventoryconfig.FieldEnableLotTracking, tenantinventoryconfig.FieldEnableExpiryTracking, tenantinventoryconfig.FieldPurchaseOrderApprovalRequired, tenantinventoryconfig.FieldAutoAdjustOnTransfer, tenantinventoryconfig.FieldRecipeItemsNonDepletingDefault, tenantinventoryconfig.FieldRecordTheoreticalUsage, tenantinventoryconfig.FieldAutoHideOnStockOut, tenantinventoryconfig.FieldLotsModuleEnabled, tenantinventoryconfig.FieldRecipesModuleEnabled, tenantinventoryconfig.FieldPurchaseOrdersEnabled, tenantinventoryconfig.FieldSupplierManagementEnabled, tenantinventoryconfig.FieldPerOutletPricingEnabled, tenantinventoryconfig.FieldBatchPeriodPricingEnabled, tenantinventoryconfig.FieldEnableRoomPricing, tenantinventoryconfig.FieldEnableFacilityBooking, tenantinventoryconfig.FieldEnableConferencePackages, tenantinventoryconfig.FieldPricesInclusiveOfTax:
 			values[i] = new(sql.NullBool)
@@ -330,6 +332,14 @@ func (_m *TenantInventoryConfig) assignValues(columns []string, values []any) er
 					return fmt.Errorf("unmarshal field label_print_defaults: %w", err)
 				}
 			}
+		case tenantinventoryconfig.FieldSettings:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field settings", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Settings); err != nil {
+					return fmt.Errorf("unmarshal field settings: %w", err)
+				}
+			}
 		case tenantinventoryconfig.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -479,6 +489,9 @@ func (_m *TenantInventoryConfig) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("label_print_defaults=")
 	builder.WriteString(fmt.Sprintf("%v", _m.LabelPrintDefaults))
+	builder.WriteString(", ")
+	builder.WriteString("settings=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Settings))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

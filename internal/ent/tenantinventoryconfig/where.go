@@ -955,6 +955,16 @@ func LabelPrintDefaultsNotNil() predicate.TenantInventoryConfig {
 	return predicate.TenantInventoryConfig(sql.FieldNotNull(FieldLabelPrintDefaults))
 }
 
+// SettingsIsNil applies the IsNil predicate on the "settings" field.
+func SettingsIsNil() predicate.TenantInventoryConfig {
+	return predicate.TenantInventoryConfig(sql.FieldIsNull(FieldSettings))
+}
+
+// SettingsNotNil applies the NotNil predicate on the "settings" field.
+func SettingsNotNil() predicate.TenantInventoryConfig {
+	return predicate.TenantInventoryConfig(sql.FieldNotNull(FieldSettings))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.TenantInventoryConfig {
 	return predicate.TenantInventoryConfig(sql.FieldEQ(FieldCreatedAt, v))

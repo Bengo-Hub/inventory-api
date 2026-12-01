@@ -1614,7 +1614,7 @@ func (h *InventoryHandler) UpdateItem(w http.ResponseWriter, r *http.Request) {
 	// Cascade: if cost_price changed on an INGREDIENT, recalculate all recipe costs that use it,
 	// and their parent recipes. The update has committed; the recost runs detached from this
 	// request, which ends as soon as the response is written.
-	if req.CostPrice != nil && h.recipeSvc != nil {
+	if (req.CostPrice != nil || req.PurchasePrice != nil || req.PurchasePackSize != nil || req.YieldPct != nil) && h.recipeSvc != nil {
 		h.recipeSvc.RecostAfterCommit(r.Context(), tenantID, []uuid.UUID{avail.ItemID})
 	}
 

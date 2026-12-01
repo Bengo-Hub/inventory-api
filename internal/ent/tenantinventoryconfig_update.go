@@ -548,6 +548,18 @@ func (_u *TenantInventoryConfigUpdate) ClearLabelPrintDefaults() *TenantInventor
 	return _u
 }
 
+// SetSettings sets the "settings" field.
+func (_u *TenantInventoryConfigUpdate) SetSettings(v map[string]interface{}) *TenantInventoryConfigUpdate {
+	_u.mutation.SetSettings(v)
+	return _u
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (_u *TenantInventoryConfigUpdate) ClearSettings() *TenantInventoryConfigUpdate {
+	_u.mutation.ClearSettings()
+	return _u
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *TenantInventoryConfigUpdate) SetUpdatedAt(v time.Time) *TenantInventoryConfigUpdate {
 	_u.mutation.SetUpdatedAt(v)
@@ -748,6 +760,12 @@ func (_u *TenantInventoryConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	}
 	if _u.mutation.LabelPrintDefaultsCleared() {
 		_spec.ClearField(tenantinventoryconfig.FieldLabelPrintDefaults, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Settings(); ok {
+		_spec.SetField(tenantinventoryconfig.FieldSettings, field.TypeJSON, value)
+	}
+	if _u.mutation.SettingsCleared() {
+		_spec.ClearField(tenantinventoryconfig.FieldSettings, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(tenantinventoryconfig.FieldUpdatedAt, field.TypeTime, value)
@@ -1290,6 +1308,18 @@ func (_u *TenantInventoryConfigUpdateOne) ClearLabelPrintDefaults() *TenantInven
 	return _u
 }
 
+// SetSettings sets the "settings" field.
+func (_u *TenantInventoryConfigUpdateOne) SetSettings(v map[string]interface{}) *TenantInventoryConfigUpdateOne {
+	_u.mutation.SetSettings(v)
+	return _u
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (_u *TenantInventoryConfigUpdateOne) ClearSettings() *TenantInventoryConfigUpdateOne {
+	_u.mutation.ClearSettings()
+	return _u
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *TenantInventoryConfigUpdateOne) SetUpdatedAt(v time.Time) *TenantInventoryConfigUpdateOne {
 	_u.mutation.SetUpdatedAt(v)
@@ -1520,6 +1550,12 @@ func (_u *TenantInventoryConfigUpdateOne) sqlSave(ctx context.Context) (_node *T
 	}
 	if _u.mutation.LabelPrintDefaultsCleared() {
 		_spec.ClearField(tenantinventoryconfig.FieldLabelPrintDefaults, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Settings(); ok {
+		_spec.SetField(tenantinventoryconfig.FieldSettings, field.TypeJSON, value)
+	}
+	if _u.mutation.SettingsCleared() {
+		_spec.ClearField(tenantinventoryconfig.FieldSettings, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(tenantinventoryconfig.FieldUpdatedAt, field.TypeTime, value)

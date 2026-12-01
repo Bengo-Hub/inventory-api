@@ -86,6 +86,34 @@ type grnPayload struct {
 	ReceivedDate string           `json:"received_date"`
 	Notes        string           `json:"notes"`
 	Lines        []grnLinePayload `json:"lines"`
+	// Same as on a purchase order: accepts the price guard's warnings, with a reason.
+	ConfirmPriceDeviation bool   `json:"confirm_price_deviation,omitempty"`
+	PriceDeviationReason  string `json:"price_deviation_reason,omitempty"`
+}
+
+// grnLinesForGuard checks only lines that carry their own price; a line without one is billed
+// at the (already checked) PO line price. Priced in the PO line's unit.
+func grnLinesForGuard(lines []grnLinePayload, poLines []*ent.PurchaseOrderLine) []priceGuardLine {
+	unitByPOLine := make(map[uuid.UUID]*uuid.UUID, len(poLines))
+	for _, pl := range poLines {
+		unitByPOLine[pl.ID] = pl.UnitID
+	}
+	out := make([]priceGuardLine, 0, len(lines))
+	for _, l := range lines {
+		qty := l.QuantityAccepted
+		if qty <= 0 {
+			qty = l.QuantityReceived
+		}
+		if l.UnitCost == 0 || qty <= 0 {
+			continue
+		}
+		g := priceGuardLine{ItemID: l.ItemID, Quantity: qty, UnitCost: l.UnitCost}
+		if l.PurchaseOrderLineID != nil {
+			g.UnitID = unitByPOLine[*l.PurchaseOrderLineID]
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 type grnLineDTO struct {
@@ -444,6 +472,17 @@ func (h *InventoryExtrasHandler) CreateGoodsReceipt(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusUnprocessableEntity, code, msg)
 		return
 	}
+	if gl := grnLinesForGuard(req.Lines, poLines); len(gl) > 0 {
+		guard, gerr := h.checkPurchasePrices(r.Context(), tenantID, gl)
+		if gerr != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to check receipt prices")
+			return
+		}
+		if writePriceGuard(w, guard, req.ConfirmPriceDeviation, req.PriceDeviationReason) {
+			return
+		}
+		req.Notes = appendNote(req.Notes, priceGuardNote(guard, req.PriceDeviationReason))
+	}
 	grnNumber := "GRN-" + strings.ToUpper(uuid.New().String()[:8])
 	if h.docSvc != nil {
 		if n, derr := h.docSvc.Seq().GenerateNumber(r.Context(), tenantID, documents.DocTypeGRN); derr == nil && n != "" {
@@ -667,6 +706,9 @@ func (h *InventoryExtrasHandler) postGoodsReceiptCore(ctx context.Context, tenan
 	actor := actorFromContext(ctx)
 	// PO lines this receipt closed (the rest will not be delivered), for the order's notes.
 	var closedNow []poShortLine
+	// Stock units per PO-line unit for each converted line (5 kg into g gives 1000). The bill
+	// payload and the rejected-goods return price lines in the PO unit, so they divide by this.
+	stockFactorByLine := make(map[uuid.UUID]float64, len(grnLines))
 	for _, l := range grnLines {
 		// The PO line counts in its own unit: keep the accepted quantity as entered for it,
 		// before the conversion below rewrites the line into the stock unit.
@@ -675,6 +717,9 @@ func (h *InventoryExtrasHandler) postGoodsReceiptCore(ctx context.Context, tenan
 		// stock unit (g): convert quantity and unit cost before anything touches the balance or
 		// the cost layer, otherwise receiving 5 kg added 5 g.
 		h.convertGRNLineToStockUnit(ctx, tx, tenantID, l)
+		if acceptedInOrderUnit > 0 && l.QuantityAccepted > 0 && l.QuantityAccepted != acceptedInOrderUnit {
+			stockFactorByLine[l.ID] = l.QuantityAccepted / acceptedInOrderUnit
+		}
 		// A line where nothing was accepted (not delivered, or all rejected) moves no stock.
 		if l.QuantityAccepted > 0 {
 			if err = h.applyStockIn(ctx, tx, tenantID, warehouseID, l.ItemID, l.QuantityAccepted); err != nil {
@@ -897,9 +942,21 @@ func (h *InventoryExtrasHandler) postGoodsReceiptCore(ctx context.Context, tenan
 	// none of these, so per-GR billing silently no-op'd). Unit price comes from the matching PO line.
 	unitPriceByItem := make(map[uuid.UUID]float64, len(poLines))
 	poLineByItem := make(map[uuid.UUID]*ent.PurchaseOrderLine, len(poLines))
+	poLineByID := make(map[uuid.UUID]*ent.PurchaseOrderLine, len(poLines))
 	for _, pl := range poLines {
 		unitPriceByItem[pl.ItemID] = pl.UnitPrice
 		poLineByItem[pl.ItemID] = pl
+		poLineByID[pl.ID] = pl
+	}
+	// The receipt line's own PO line when it names one (an order can carry the same item twice
+	// at different prices), else the item's PO line.
+	poLineFor := func(l *ent.GoodsReceiptLine) *ent.PurchaseOrderLine {
+		if l.PurchaseOrderLineID != nil {
+			if pl, ok := poLineByID[*l.PurchaseOrderLineID]; ok {
+				return pl
+			}
+		}
+		return poLineByItem[l.ItemID]
 	}
 	grItemIDs := make([]uuid.UUID, 0, len(grnLines))
 	for _, l := range grnLines {
@@ -914,19 +971,42 @@ func (h *InventoryExtrasHandler) postGoodsReceiptCore(ctx context.Context, tenan
 	}
 	grLineArr := make([]map[string]any, 0, len(grnLines))
 	receivedAmount := 0.0
+	// stockUnitPriceByItem prices a stock unit (the rejected-goods return counts in stock units).
+	stockUnitPriceByItem := make(map[uuid.UUID]float64, len(grnLines))
 	for _, l := range grnLines {
+		pl := poLineFor(l)
 		up := unitPriceByItem[l.ItemID]
-		receivedAmount += l.QuantityAccepted * up
+		if pl != nil {
+			up = pl.UnitPrice
+		}
+		// The bill is in the PO line's unit: price × the quantity in that unit, never the
+		// stock-unit quantity (5 kg at 350 is 1,750, not 5000 g × 350).
+		factor := stockFactorByLine[l.ID]
+		if factor <= 0 {
+			factor = 1
+		}
+		qtyOrderUnit := roundDecimal(l.QuantityAccepted / factor)
+		amount := roundDecimal(qtyOrderUnit * up)
+		receivedAmount += amount
+		stockUnitPriceByItem[l.ItemID] = up / factor
 		line := map[string]any{
 			"item_id":           l.ItemID,
 			"sku":               grSkus[l.ItemID],
 			"name":              grNames[l.ItemID],
-			"quantity_received": l.QuantityAccepted,
+			"quantity_received": qtyOrderUnit,
 			"unit_price":        up,
+			"line_total":        amount,
+			"stock_quantity":    l.QuantityAccepted,
+			"stock_unit_cost":   up / factor,
 		}
-		addPOLineInputVAT(line, poLineByItem[l.ItemID], l.QuantityAccepted*up)
+		if pl != nil {
+			line["po_line_id"] = pl.ID.String()
+			line["po_line_total"] = roundDecimal(pl.QuantityOrdered * pl.UnitPrice)
+		}
+		addPOLineInputVAT(line, pl, amount)
 		grLineArr = append(grLineArr, line)
 	}
+	receivedAmount = roundDecimal(receivedAmount)
 	grPayload := map[string]any{
 		"tenant_id":            tenantID,
 		"goods_receipt_id":     g.ID.String(),
@@ -988,7 +1068,7 @@ func (h *InventoryExtrasHandler) postGoodsReceiptCore(ctx context.Context, tenan
 	// Rejected quantities auto-open a PENDING supplier return (prefilled items/qty/unit cost)
 	// awaiting manager approval — previously they were captured on the line and then silently
 	// vanished (no RMA, no AP credit note) unless someone remembered to file one by hand.
-	h.autoCreateReturnForRejected(ctx, tenantID, g, po, grnLines, unitPriceByItem)
+	h.autoCreateReturnForRejected(ctx, tenantID, g, po, grnLines, stockUnitPriceByItem)
 
 	return fully, nil
 }

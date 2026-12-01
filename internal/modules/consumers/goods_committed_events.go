@@ -23,6 +23,7 @@ import (
 	entpo "github.com/bengobox/inventory-service/internal/ent/purchaseorder"
 	entadj "github.com/bengobox/inventory-service/internal/ent/stockadjustment"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
+	"github.com/bengobox/inventory-service/internal/modules/units"
 )
 
 // Procure for the job. treasury announces treasury.goods_committed once per sale (an accepted
@@ -581,16 +582,13 @@ func groupBySupplier(resolved []resolvedLine) (map[uuid.UUID][]poLine, []uuid.UU
 
 // buyingCost returns the item's per-unit buying (cost) price for the PO line.
 // Order: explicit cost_price → derived from purchase_price / purchase_pack_size / yield_pct → 0.
+// Both go through the shared per-stock-unit rules in units/stock, never a local copy.
 func buyingCost(itm *ent.Item) float64 {
-	if itm.CostPrice != nil && *itm.CostPrice > 0 {
-		return *itm.CostPrice
+	if c := stock.ItemCostPerStockUnit(itm); c > 0 {
+		return c
 	}
-	if itm.PurchasePrice != nil && itm.PurchasePackSize != nil && *itm.PurchasePackSize > 0 {
-		yield := 1.0
-		if itm.YieldPct != nil && *itm.YieldPct > 0 && *itm.YieldPct <= 1 {
-			yield = *itm.YieldPct
-		}
-		return *itm.PurchasePrice / *itm.PurchasePackSize / yield
+	if c, ok := units.PurchaseCostPerBaseUnit(itm.PurchasePrice, itm.PurchasePackSize, itm.YieldPct); ok {
+		return c
 	}
 	return 0
 }

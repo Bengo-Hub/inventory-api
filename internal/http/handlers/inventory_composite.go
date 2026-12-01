@@ -464,6 +464,10 @@ func (h *InventoryHandler) applyIngredientCost(r *http.Request, tenantID uuid.UU
 			zap.String("sku", existing.SKU), zap.Error(err))
 		return &existing
 	}
+	// Other recipes using this ingredient recost too (detached, bounded retries with backoff).
+	if h.recipeSvc != nil {
+		h.recipeSvc.RecostAfterCommit(r.Context(), tenantID, []uuid.UUID{existing.ID})
+	}
 	return updated
 }
 

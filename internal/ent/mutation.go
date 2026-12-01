@@ -98251,6 +98251,7 @@ type TenantInventoryConfigMutation struct {
 	prices_inclusive_of_tax            *bool
 	default_tax_code                   *string
 	label_print_defaults               *schema.LabelPrintDefaults
+	settings                           *map[string]interface{}
 	created_at                         *time.Time
 	updated_at                         *time.Time
 	clearedFields                      map[string]struct{}
@@ -99714,6 +99715,55 @@ func (m *TenantInventoryConfigMutation) ResetLabelPrintDefaults() {
 	delete(m.clearedFields, tenantinventoryconfig.FieldLabelPrintDefaults)
 }
 
+// SetSettings sets the "settings" field.
+func (m *TenantInventoryConfigMutation) SetSettings(value map[string]interface{}) {
+	m.settings = &value
+}
+
+// Settings returns the value of the "settings" field in the mutation.
+func (m *TenantInventoryConfigMutation) Settings() (r map[string]interface{}, exists bool) {
+	v := m.settings
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSettings returns the old "settings" field's value of the TenantInventoryConfig entity.
+// If the TenantInventoryConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *TenantInventoryConfigMutation) OldSettings(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSettings is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSettings requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSettings: %w", err)
+	}
+	return oldValue.Settings, nil
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (m *TenantInventoryConfigMutation) ClearSettings() {
+	m.settings = nil
+	m.clearedFields[tenantinventoryconfig.FieldSettings] = struct{}{}
+}
+
+// SettingsCleared returns if the "settings" field was cleared in this mutation.
+func (m *TenantInventoryConfigMutation) SettingsCleared() bool {
+	_, ok := m.clearedFields[tenantinventoryconfig.FieldSettings]
+	return ok
+}
+
+// ResetSettings resets all changes to the "settings" field.
+func (m *TenantInventoryConfigMutation) ResetSettings() {
+	m.settings = nil
+	delete(m.clearedFields, tenantinventoryconfig.FieldSettings)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *TenantInventoryConfigMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -99820,7 +99870,7 @@ func (m *TenantInventoryConfigMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TenantInventoryConfigMutation) Fields() []string {
-	fields := make([]string, 0, 34)
+	fields := make([]string, 0, 35)
 	if m.tenant_id != nil {
 		fields = append(fields, tenantinventoryconfig.FieldTenantID)
 	}
@@ -99917,6 +99967,9 @@ func (m *TenantInventoryConfigMutation) Fields() []string {
 	if m.label_print_defaults != nil {
 		fields = append(fields, tenantinventoryconfig.FieldLabelPrintDefaults)
 	}
+	if m.settings != nil {
+		fields = append(fields, tenantinventoryconfig.FieldSettings)
+	}
 	if m.created_at != nil {
 		fields = append(fields, tenantinventoryconfig.FieldCreatedAt)
 	}
@@ -99995,6 +100048,8 @@ func (m *TenantInventoryConfigMutation) Field(name string) (ent.Value, bool) {
 		return m.DefaultTaxCode()
 	case tenantinventoryconfig.FieldLabelPrintDefaults:
 		return m.LabelPrintDefaults()
+	case tenantinventoryconfig.FieldSettings:
+		return m.Settings()
 	case tenantinventoryconfig.FieldCreatedAt:
 		return m.CreatedAt()
 	case tenantinventoryconfig.FieldUpdatedAt:
@@ -100072,6 +100127,8 @@ func (m *TenantInventoryConfigMutation) OldField(ctx context.Context, name strin
 		return m.OldDefaultTaxCode(ctx)
 	case tenantinventoryconfig.FieldLabelPrintDefaults:
 		return m.OldLabelPrintDefaults(ctx)
+	case tenantinventoryconfig.FieldSettings:
+		return m.OldSettings(ctx)
 	case tenantinventoryconfig.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case tenantinventoryconfig.FieldUpdatedAt:
@@ -100309,6 +100366,13 @@ func (m *TenantInventoryConfigMutation) SetField(name string, value ent.Value) e
 		}
 		m.SetLabelPrintDefaults(v)
 		return nil
+	case tenantinventoryconfig.FieldSettings:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSettings(v)
+		return nil
 	case tenantinventoryconfig.FieldCreatedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -100446,6 +100510,9 @@ func (m *TenantInventoryConfigMutation) ClearedFields() []string {
 	if m.FieldCleared(tenantinventoryconfig.FieldLabelPrintDefaults) {
 		fields = append(fields, tenantinventoryconfig.FieldLabelPrintDefaults)
 	}
+	if m.FieldCleared(tenantinventoryconfig.FieldSettings) {
+		fields = append(fields, tenantinventoryconfig.FieldSettings)
+	}
 	return fields
 }
 
@@ -100477,6 +100544,9 @@ func (m *TenantInventoryConfigMutation) ClearField(name string) error {
 		return nil
 	case tenantinventoryconfig.FieldLabelPrintDefaults:
 		m.ClearLabelPrintDefaults()
+		return nil
+	case tenantinventoryconfig.FieldSettings:
+		m.ClearSettings()
 		return nil
 	}
 	return fmt.Errorf("unknown TenantInventoryConfig nullable field %s", name)
@@ -100581,6 +100651,9 @@ func (m *TenantInventoryConfigMutation) ResetField(name string) error {
 		return nil
 	case tenantinventoryconfig.FieldLabelPrintDefaults:
 		m.ResetLabelPrintDefaults()
+		return nil
+	case tenantinventoryconfig.FieldSettings:
+		m.ResetSettings()
 		return nil
 	case tenantinventoryconfig.FieldCreatedAt:
 		m.ResetCreatedAt()
