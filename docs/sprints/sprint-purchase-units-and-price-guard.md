@@ -44,9 +44,19 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
 ### pos-api
 - `computeOrderProfit` (order detail, sales list, All Sales export) now uses `LineProfit`, which prefers the cost booked at sale. A purchase at a new price no longer changes the profit of sales already made, and the sales list agrees with the profitability reports.
 
+### inventory-ui
+- The goods receipt dialog shows each line's order unit and how many stock units it holds (`stock_unit`, `stock_units_per_unit` on the PO line detail). The cost and margin preview converts the received quantity and cost to the stock unit before it blends with stock on hand (`lib/receipt-cost.ts`, tests in `node-tests/receipt-cost.test.ts`).
+- The PO page and the receipt dialog open `PriceGuardDialog` on a 422 or 409 answer. A refusal lists the lines to fix. A confirmation asks for a reason and resends.
+- A new PO line no longer copies a price quoted in another unit when it can't convert it. The price is left blank, and a purchase unit missing from the tenant's units list raises a warning.
+
+## Shipped
+- inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), treasury-api bbc51ba5, pos-api 40b877b6.
+
 ## Data repair
 - **Urban Loft menu (done 2026-12-01):** prices, renames and the new items from the printed menus and the client's confirmation, with backups `*_bk_ul_menu_20261201`.
 - **Bills, payments and adjustments:** fixed with kubectl and raw SQL once this code is deployed (backup tables, dry run, one transaction, verify). Progress is tracked in the session plan.
 
 ## Open
-- The inventory-ui receipt dialog margin preview still mixes the PO unit with the stock unit, and the PO page falls back to the stock unit for an unknown purchase unit. Both are next, along with the confirm dialog for the guard.
+- Urban Loft bills, payments, Mosses credits, adjustments and phantom receipts: the scripts are drafted and checked read-only, but not yet run.
+- The kitchen and bar have to confirm the BOMs cloned for the new menu items.
+- 30 sellable goods and the Camino Blanco bottle still have no cost. These are filled from their latest lots during the repair.
