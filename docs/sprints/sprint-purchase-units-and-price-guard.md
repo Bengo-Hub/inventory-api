@@ -82,6 +82,31 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
 - pos-api: the till's `resolveLineCosts` now reads only the tenant-wide catalog row. An outlet availability row used to win and book COGS at 0.
 - The Edit Sale stamp was already fixed in df17f29.
 
+### Jose Cuervo tots and ice cream (2026-12-02)
+- JOSE CUERVO 1L:
+  - Every tot recipe pours 30 ml, so a 1 L bottle is 33.3333 tots.
+  - Its three receipts were one bottle each but were booked as 33, 1 and 38 tots. The open layers are now 33.3333 tots each, and the item costs 92.00 a tot (was 156.41).
+  - It is now bought by the bottle: 33.3333 tots at 3,100.
+  - Script: `D:\tmp\jose\16_jose_cuervo_tots.sql`.
+- Ice cream:
+  - GRN-261111-000548 was 1 L, not 1,000 L. 999,000 ml of phantom stock came off (on hand is now 88,880 ml).
+  - Every layer is costed at its receipt price, so the item is 0.3752/ml (was 0.0493), and the purchase price is 362.20 a litre.
+  - Script: `D:\tmp\icecream\18_ice_cream_1l.sql`.
+- 37 items carry `metadata.needs_review_20261202` with the question for the client (`D:\tmp\flag\17_flag_client_review.sql`). The WhatsApp draft is `D:\tmp\flag\whatsapp_urban_loft.txt`.
+- The units code converts a tot as 25 ml (`units/conversions.go`), while the venue pours 30 ml. This should become a tenant setting.
+
+### Bills paid without a payment record (2026-12-02)
+- 221 bills were paid through the old PayBill code before treasury 919d40cb (23 Aug), which posted the cash journal but had nowhere to store amount_paid or a payment row.
+- Every bill traced to its goods receipt and PO, and each total already equalled the purchase amount.
+- Script 15 wrote the 215 payment rows and amount_paid (1,684,563.09), and re-posted two journals booked a cent over.
+- Six of them were second bills of a goods receipt billed twice on 22 Jul (tenant 168a508a, 14,068). Script 19 voided them and reversed their bill and cash journals and supplier lines.
+- treasury 3c91dbc0: a source is billed once even when two deliveries race. The earliest bill wins and a later one deletes itself before any line, journal or balance is written.
+- urban-loft:
+  - 74 supplier payments had been booked out of 1400 Accounts Receivable, picked in the July pay-bill dialog, or fell back to the bank account. Script 19 re-posted them out of the 1000-01 Cash drawer and re-pointed their account fields.
+  - The current dialog lists only bank or cash accounts, so this can't recur.
+- Result: both tenants' balance sheets foot to the cent, no journal is unbalanced, and no paid bill lacks a payment. Scripts are in `D:\tmp\paid_no_payment`.
+- Open: tenant 68cfcb32 has 3 payment rows pointing at chart accounts (1400 once, 1500 twice); their journals used the default account. There are 16 other duplicate bill groups from July and August (14 in 168a508a, 8 in 5bce71cd, less the 6 fixed) that predate 3c91dbc0 and need review.
+
 ## Shipped
 - inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), 0d627b2; treasury-api bbc51ba5, bc0a0dd3; pos-api 40b877b6; inventory-ui 35105a1.
 
@@ -99,9 +124,8 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
 - 221 bills (1.70M in total, mostly August) are marked paid but have no amount_paid or payment rows. This predates the repair; it needs a decision on how they were paid.
 - The cloned BOMs are closed: the client's printed menu and the confirmation are final.
 - Inventory 1500 (1.26M) against stock valuation: reconcile after the client answers the items below, then post one adjusting entry.
+- Recipe costs need one more recalculation for the ice cream and Jose Cuervo fixes. The platform token expired before it ran; press "Recalculate all recipe costs" on Recipes, Health for urban-loft.
 - Still need the client:
-  - Ice cream: 1,000 L phantom from GRN-261111-000548.
-  - Jose Cuervo: tots per bottle.
   - KICK OFF COMBO: 2 kg chicken a portion?
   - Seven items with costs 2x to 8x off.
   - 29 zero-cost goods.
