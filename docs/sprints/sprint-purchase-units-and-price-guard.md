@@ -110,10 +110,21 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
   - urban-loft: 8 paid twins (21,583.62) and their cash journals reversed; supplier balances unchanged.
   - Tenant 68cfcb32: the 3 payment rows pointing at chart accounts 1400 and 1500 had their account fields cleared, because their journals credited the right accounts (1300 and 1000) through the method default.
   - Result: 0 duplicate groups remain, and all three tenants foot to the cent. Recipes were recosted once more (252).
-- Open:
-  - 44 purchases (168a508a 4, urban-loft 40) carry both a bill made from the PO and a bill made from its goods receipt. They have different source ids, so neither the duplicate rule nor 3c91dbc0 catches them; review each pair.
-  - Some payment rows keep a chart account id in account_id (GL correct, field only).
-  - A partial unique index on (tenant_id, source_reference_id) for live bills can now be created.
+- Script 21:
+  - 39 purchases were billed by both the PO route and the goods receipt route (8 to 18 Jul, all true twins). The extra bill of each was voided, keeping the goods-receipt bill, or the posted PO bill where the goods-receipt bill was an unposted draft.
+  - urban-loft's cash drawer got back 101,600.88 paid twice, and DHALIA owes 3,530 less.
+  - 153 payment rows and 146 bills that held a chart account id in their account fields were cleared.
+- treasury a7d5ba52:
+  - `CreateBill` keeps one live route per purchase: the earliest of a PO bill and the goods-receipt bills decides, in either arrival order.
+  - Cancelled bills no longer block a re-bill.
+  - Unique index `vendorbill_source_billed_once` (migration 20261202120000).
+  - `payref.CheckUnused`: a manual payment reference closes one payment only, across invoice payments and AR receipts.
+- UL2404MCL8 (2 Dec):
+  - One Urban Loft M-PESA payment was booked as a receipt and on two invoices, one of them Alpha China's, which renewed Alpha.
+  - The Alpha use and the extra receipt were hard deleted, Alpha's invoice INV-261128-000040 is unpaid again, and its subscription is back to 5 Nov to 5 Dec. No live Alpha sessions existed.
+  - Urban Loft keeps it once, on INV-261126-000039.
+  - Scripts are in `D:\tmp\alpha`.
+- Final check across all tenants: every balance sheet foots, no journal is unbalanced, and no duplicate bill or reused manual reference remains.
 
 ## Shipped
 - inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), 0d627b2; treasury-api bbc51ba5, bc0a0dd3; pos-api 40b877b6; inventory-ui 35105a1.
