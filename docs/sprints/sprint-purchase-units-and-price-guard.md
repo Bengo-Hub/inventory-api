@@ -105,7 +105,15 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
   - 74 supplier payments had been booked out of 1400 Accounts Receivable, picked in the July pay-bill dialog, or fell back to the bank account. Script 19 re-posted them out of the 1000-01 Cash drawer and re-pointed their account fields.
   - The current dialog lists only bank or cash accounts, so this can't recur.
 - Result: both tenants' balance sheets foot to the cent, no journal is unbalanced, and no paid bill lacks a payment. Scripts are in `D:\tmp\paid_no_payment`.
-- Open: tenant 68cfcb32 has 3 payment rows pointing at chart accounts (1400 once, 1500 twice); their journals used the default account. There are 16 other duplicate bill groups from July and August (14 in 168a508a, 8 in 5bce71cd, less the 6 fixed) that predate 3c91dbc0 and need review.
+- Script 20 voided the 16 remaining duplicate bill groups (later twin of each, all true twins).
+  - 168a508a: 7 open twins (12,875) reversed, and one unposted draft cancelled. DHALIA, KHAYEGA MEAT, market and Khetias each owe less by what was owed twice.
+  - urban-loft: 8 paid twins (21,583.62) and their cash journals reversed; supplier balances unchanged.
+  - Tenant 68cfcb32: the 3 payment rows pointing at chart accounts 1400 and 1500 had their account fields cleared, because their journals credited the right accounts (1300 and 1000) through the method default.
+  - Result: 0 duplicate groups remain, and all three tenants foot to the cent. Recipes were recosted once more (252).
+- Open:
+  - 44 purchases (168a508a 4, urban-loft 40) carry both a bill made from the PO and a bill made from its goods receipt. They have different source ids, so neither the duplicate rule nor 3c91dbc0 catches them; review each pair.
+  - Some payment rows keep a chart account id in account_id (GL correct, field only).
+  - A partial unique index on (tenant_id, source_reference_id) for live bills can now be created.
 
 ## Shipped
 - inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), 0d627b2; treasury-api bbc51ba5, bc0a0dd3; pos-api 40b877b6; inventory-ui 35105a1.
