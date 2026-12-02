@@ -62,6 +62,8 @@ func TestRequireOwnTenant(t *testing.T) {
 		{"another tenant from the X-Tenant-ID header", "/api/v1/codevertex-demo/inventory/items", admin, otherID, demoSlug, http.StatusForbidden},
 		{"platform owner may cross tenants", "/api/v1/urban-loft/inventory/items", owner, otherID, "urban-loft", http.StatusOK},
 		{"no claims (left to the auth step)", "/api/v1/urban-loft/inventory/items", nil, "", "urban-loft", http.StatusOK},
+		{"tenantless user token picking a tenant by header", "/api/v1/urban-loft/inventory/items", &authclient.Claims{}, otherID, "urban-loft", http.StatusForbidden},
+		{"tenantless service account", "/api/v1/urban-loft/inventory/items", &authclient.Claims{IsService: true}, otherID, "urban-loft", http.StatusOK},
 	}
 	for _, c := range cases {
 		if got := guardStatus(t, c.path, c.claims, c.ctxID, c.ctxSlug); got != c.want {
