@@ -54,6 +54,34 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
 - `ledger.roundLinesToMinorUnit` now rounds every new journal line in `createDraftEntry` to its currency's minor unit, taking the decimal places from the shared `httpware/money` table. It puts the residual on the largest line of the short side, so the entry still balances to the cent. Foreign-currency entries are left as they are.
 - A backfill (script 11) rounded the 7,524 existing sub-cent lines in 6 tenants the same way. The largest single move was 0.005. The backup is `ledger_transactions_bk_round_20261201`.
 
+### treasury-api, bill amounts at the cent (e21ef599)
+- `decutil.RoundMoney` is the one decimal money rounding helper. It takes the decimal places from the shared `httpware/money` table, so the decimals in treasury round exactly as every service rounds floats. The ledger line rounding uses it too.
+- Bill create and bill edit round each line's net and tax and total the rounded lines, so a bill, its journal and the supplier balance agree to the cent.
+- Backfill 14 (2026-12-02, all tenants) rounded 267 bills, 993 bill lines, 134 payments, 1,659 AP statement rows and 16 supplier balances. Backups are `*_bk_round_20261202`. No bill moved by more than 0.05, fully paid bills stayed paid, and payments still match amount_paid.
+
+### Recipe costs
+- All 252 urban-loft recipes were recosted through `POST /recipes/recompute-costs` (2026-12-02).
+- A platform-owner call with the slug in the path and `?tenantId=` recosted 0 recipes; the tenant UUID in the path works. Open bug: the slug path should honour `?tenantId=` for platform owners.
+
+### Urban Loft item units and recipe lines (2026-12-02)
+- Script 12 re-costed 11 items on their real unit and removed the phantom stock from g/ml receipts booked as kg/L:
+  - sugar 6.02 to 140.26/kg and 1,030 to 31 kg;
+  - red capsicum 69.79 to 297/kg and 3,396 to 21 kg;
+  - also yellow capsicum, margarine, Jogoo, yoghurt, basmati, tomato sauce, cumin, peanuts and carrots.
+- 9 item-only fixes: cucumber, Vanilla Syrup, five wines, sugar and carrot purchase prices, and the Pinacolada cost.
+- Stock layer value -251,495; no GL entry was posted, because 03c already reversed those receipts.
+- Script 13 changed Veggie Burrito carrots from 50 kg to 50 g a portion.
+- The eight over-deducted items (chicken breast and the rest) already have correct recipe lines. The over-deduction ran from 7 Jul to 29 Sep, and the negative-stock resets absorbed it.
+- All 252 recipes were recosted again; none costs more than 70% of its price.
+- Scripts and report: `D:\tmp\ul_units_audit`.
+
+### boi margins (2026-12-02)
+- 3,662 past sale lines got `unit_cost_at_sale` from what inventory actually charged them (3,660 from consumption, 1 from a COGS journal, 1 from the catalog). Their profit no longer moves with buying prices.
+- Coverage is now Aug 3,912/3,994, Sep 4,894/4,927, Oct 4,063/4,114 and Nov 4,430/4,518. The remainder is unfinished or voided orders and 7 zero-cost lines.
+- August margin is 6.25% (it showed 8.42% because 212 items carried no catalog cost).
+- pos-api: the till's `resolveLineCosts` now reads only the tenant-wide catalog row. An outlet availability row used to win and book COGS at 0.
+- The Edit Sale stamp was already fixed in df17f29.
+
 ## Shipped
 - inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), 0d627b2; treasury-api bbc51ba5, bc0a0dd3; pos-api 40b877b6; inventory-ui 35105a1.
 
@@ -68,10 +96,16 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
   - Result: the trial balance foots, every journal balances, every bill's paid amount matches its payments, and Inventory 1500 is 1,264,896 against a stock value of 0.6M to 3.2M.
 
 ## Open
-- Vendor bill and other document amounts can still carry sub-cent fractions (for example a bill total of 1,112.003455). Their journals now post at cents. Rounding the documents themselves at the source with money.Round2 is a follow-up.
-- Recipe costs: press "Recalculate all recipe costs" on Recipes, Health for urban-loft. I didn't call the endpoint, because it needs a signed-in user.
-- Inventory 1500 (1.26M) is still between the lot value (0.63M) and on-hand × item cost (3.2M). Some item costs and lots are still scaled to the wrong unit (sugar at 6.02 per g, for example), so a final adjusting entry waits until those are cleaned up.
-- 19 adjustments need the client's answer. 8 are negative-stock resets that point to recipe quantities in g read as kg. 6 are write-offs with no purchases on record. 5 are unclear quantities (mozzarella, Blue Curacao, chicken burger, apples). The list is in audit.md, next to the scripts.
+- 221 bills (1.70M in total, mostly August) are marked paid but have no amount_paid or payment rows. This predates the repair; it needs a decision on how they were paid.
+- The cloned BOMs are closed: the client's printed menu and the confirmation are final.
+- Inventory 1500 (1.26M) against stock valuation: reconcile after the client answers the items below, then post one adjusting entry.
+- Still need the client:
+  - Ice cream: 1,000 L phantom from GRN-261111-000548.
+  - Jose Cuervo: tots per bottle.
+  - KICK OFF COMBO: 2 kg chicken a portion?
+  - Seven items with costs 2x to 8x off.
+  - 29 zero-cost goods.
+  - 6 write-offs with no purchases.
+  - 5 unclear quantities (mozzarella, Blue Curacao, chicken burger, apples).
 - The cheese and capsicum PO lines still read as fully received. The 41 PO-level bills with no goods receipt link were not compared.
-- The kitchen and bar have to confirm the BOMs cloned for the new menu items.
 - 30 sellable goods and the Camino Blanco bottle still have no cost. These are filled from their latest lots during the repair.
