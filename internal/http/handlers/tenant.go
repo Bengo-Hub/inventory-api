@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/Bengo-Hub/httpware"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
@@ -36,7 +37,12 @@ func SetTenantSyncer(syncer *tenant.Syncer) {
 // Returns (uuid.Nil, false) when tenant resolution fails entirely.
 func ResolveTenantForRequest(r *http.Request) (uuid.UUID, bool) {
 	ctx := r.Context()
-	isPO := httpware.IsPlatformOwner(ctx)
+	// TenantV2 runs before authentication on the /{tenant} routes, so it never sees the token and
+	// never marks a platform owner; read the flag from the claims as well. Without this a platform
+	// owner's ?tenantId= and slug URL were ignored and the call fell back to the owner's own
+	// tenant (a recipe recost for urban-loft recosted 0 recipes, 2026-12-02).
+	claims, haveClaims := authclient.ClaimsFromContext(ctx)
+	isPO := httpware.IsPlatformOwner(ctx) || (haveClaims && claims.IsPlatformOwner)
 
 	// 1. Platform owner query-param override
 	if isPO {
@@ -50,26 +56,28 @@ func ResolveTenantForRequest(r *http.Request) (uuid.UUID, bool) {
 	// 2. httpware context (from TenantV2 middleware)
 	if tenantIDStr := httpware.GetTenantID(ctx); tenantIDStr != "" {
 		if id, err := uuid.Parse(tenantIDStr); err == nil {
-			if isPO {
-				claims, ok := authclient.ClaimsFromContext(ctx)
-				if ok && claims.TenantID == tenantIDStr {
-					return uuid.Nil, true // platform owner's own tenant → all
-				}
+			if isPO && haveClaims && claims.TenantID == tenantIDStr {
+				return uuid.Nil, true // platform owner's own tenant → all
 			}
 			return id, true
 		}
 	}
 
-	// 3. URL path parameter {tenant}
+	// 3. URL path parameter {tenant}: a UUID, or for a platform owner a slug naming another
+	// tenant (another user's slug is their own tenant, which step 4 already gives).
 	if param := chi.URLParam(r, "tenant"); param != "" {
 		if id, err := uuid.Parse(param); err == nil {
 			return id, true
 		}
+		if isPO && haveClaims && !strings.EqualFold(param, claims.GetTenantSlug()) && tenantSyncerInstance != nil {
+			if id, err := tenantSyncerInstance.SyncTenant(ctx, param); err == nil && id != uuid.Nil {
+				return id, true
+			}
+		}
 	}
 
 	// 4. JWT claims fallback
-	claims, found := authclient.ClaimsFromContext(ctx)
-	if found && claims.TenantID != "" {
+	if haveClaims && claims.TenantID != "" {
 		if id, err := uuid.Parse(claims.TenantID); err == nil {
 			if isPO {
 				return uuid.Nil, true
@@ -118,4 +126,3 @@ func parseTenantID(r *http.Request) (uuid.UUID, error) {
 	}
 	return uuid.Nil, errors.New("tenant context required")
 }
-

@@ -31,7 +31,7 @@ var stdConversions = map[[2]string]float64{
 	{"sprig", "g"}: 2.0,  // herb sprig ≈ 2g
 	{"pinch", "g"}: 0.5,  // pinch of salt ≈ 0.5g
 	{"dash", "ml"}: 0.6,  // cocktail dash ≈ 0.6ml
-	{"tot", "ml"}:  25.0, // spirits tot (UK/Kenya) ≈ 25ml
+	{"tot", "ml"}:  DefaultTotML, // spirits tot; the tenant's own size comes through ConvertFor
 	{"shot", "ml"}: 30.0, // espresso / spirits shot ≈ 30ml
 }
 

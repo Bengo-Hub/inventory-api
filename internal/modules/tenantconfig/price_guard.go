@@ -49,6 +49,9 @@ func PriceGuardFor(cfg *ent.TenantInventoryConfig) PriceGuard {
 // ValidateSettings refuses a settings bag whose known keys are malformed, so a typo cannot
 // silently switch a guard off.
 func ValidateSettings(s map[string]any) error {
+	if err := validateTot(s); err != nil {
+		return err
+	}
 	raw, present := s["price_guard"]
 	if !present || raw == nil {
 		return nil

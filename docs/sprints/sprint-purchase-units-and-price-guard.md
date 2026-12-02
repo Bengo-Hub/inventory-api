@@ -93,7 +93,14 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
   - Every layer is costed at its receipt price, so the item is 0.3752/ml (was 0.0493), and the purchase price is 362.20 a litre.
   - Script: `D:\tmp\icecream\18_ice_cream_1l.sql`.
 - 37 items carry `metadata.needs_review_20261202` with the question for the client (`D:\tmp\flag\17_flag_client_review.sql`). The WhatsApp draft is `D:\tmp\flag\whatsapp_urban_loft.txt`.
-- The units code converts a tot as 25 ml (`units/conversions.go`), while the venue pours 30 ml. This should become a tenant setting.
+- The tot is now a tenant setting:
+  - `settings.tot_ml` on the tenant inventory config (10 to 100 ml, validated on save) overrides the platform default `INVENTORY_DEFAULT_TOT_ML`, and that overrides the 30 ml built in (`tenantconfig.TotMLFor`).
+  - `units.ConvertFor` treats a tot as that volume, so a "1 tot" recipe line on a spirit stocked in ml, L or 750 ml bottles deducts the real pour. It used to fall through as the same unit, deducting 1 ml or 1 bottle.
+  - `stockcalc.ConvertToStockUnit` uses it for every stock and recipe conversion, read through the 30 s tenant config cache.
+- Platform-owner calls with a tenant slug in the URL now reach that tenant:
+  - TenantV2 runs before authentication on `/{tenant}`, so `ResolveTenantForRequest` now also takes the platform-owner flag from the token claims.
+  - It honours `?tenantId=` and resolves a slug naming another tenant.
+  - The owner's own slug still means all tenants.
 
 ### Bills paid without a payment record (2026-12-02)
 - 221 bills were paid through the old PayBill code before treasury 919d40cb (23 Aug), which posted the cash journal but had nowhere to store amount_paid or a payment row.

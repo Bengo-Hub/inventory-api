@@ -79,12 +79,14 @@ func ConvertToStockUnit(itm *ent.Item, qty float64, fromUOM string) (float64, bo
 		// cross-dimension mismatch does, not silently pass the raw quantity through.
 		return qty, false
 	}
-	if converted, ok := units.Convert(qty, from, stockUnit); ok {
+	// ConvertFor knows the tenant's tot size, so a "1 tot" line on a spirit stocked in ml, L or
+	// 750 ml bottles deducts the real pour.
+	if converted, ok := units.ConvertFor(itm.TenantID, qty, from, stockUnit); ok {
 		return converted, true
 	}
 	// Content-per-unit bridge (pieces ↔ ml/g) for fixed-content packaged goods.
 	if itm.UnitContentQty != nil && *itm.UnitContentQty > 0 && itm.UnitContentUom != "" {
-		if inContent, ok := units.Convert(qty, from, itm.UnitContentUom); ok {
+		if inContent, ok := units.ConvertFor(itm.TenantID, qty, from, itm.UnitContentUom); ok {
 			return inContent / *itm.UnitContentQty, true
 		}
 	}

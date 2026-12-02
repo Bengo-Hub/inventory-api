@@ -47,6 +47,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/reports"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
 	"github.com/bengobox/inventory-service/internal/modules/tenant"
+	"github.com/bengobox/inventory-service/internal/modules/tenantconfig"
 	"github.com/bengobox/inventory-service/internal/modules/tickets"
 	"github.com/bengobox/inventory-service/internal/modules/transfers"
 	"github.com/bengobox/inventory-service/internal/modules/units"
@@ -286,6 +287,13 @@ func New(ctx context.Context) (*App, error) {
 	if cfg.Services.MarketflowURL != "" && cfg.Auth.APIKey != "" {
 		stockSvc.WithContactResolver(crm.New(cfg.Services.MarketflowURL, cfg.Auth.APIKey, log))
 	}
+	// A tenant's tot size (settings.tot_ml, default 30 ml) for every stock and recipe conversion,
+	// read through the tenant config cache (30 s) so a change applies without a restart.
+	units.SetTotLoader(func(tenantID uuid.UUID) float64 {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return tenantconfig.TotMLFor(tenantconfig.Get(ctx, ormClient, tenantID))
+	})
 	recipeSvc := recipes.NewService(ormClient, log).WithItemsService(itemsSvc)
 	// A stock-unit change rescales the ingredient's cost per stock unit: recost its recipes.
 	itemsSvc.SetStockUnitChangedHook(func(ctx context.Context, tenantID, itemID uuid.UUID) {
