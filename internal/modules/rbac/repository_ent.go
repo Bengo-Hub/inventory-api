@@ -359,6 +359,20 @@ func (r *EntRepository) RemovePermissionFromRole(ctx context.Context, roleID uui
 	return nil
 }
 
+// GlobalRolePermissionCodes returns the permission codes of the global (tenant_id NULL) role with
+// the code, for the role catalogue pushed to auth (SSOCatalogue).
+func (r *EntRepository) GlobalRolePermissionCodes(ctx context.Context, roleCode string) ([]string, error) {
+	codes, err := r.client.InventoryRole.Query().
+		Where(inventoryrole.RoleCode(roleCode), inventoryrole.TenantIDIsNil()).
+		QueryPermissions().
+		Select(inventorypermission.FieldPermissionCode).
+		Strings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("global role permission codes: %w", err)
+	}
+	return codes, nil
+}
+
 // GetRolePermissions retrieves all permissions for a role.
 func (r *EntRepository) GetRolePermissions(ctx context.Context, roleID uuid.UUID) ([]*InventoryPermission, error) {
 	entPerms, err := r.client.InventoryRole.Query().

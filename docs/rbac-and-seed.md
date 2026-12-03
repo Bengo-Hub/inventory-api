@@ -60,6 +60,12 @@ Example permission codes: `inventory.items.view`, `inventory.stock.add`, `invent
 | `stock_clerk` | View and change stock, view items/warehouses, manage own consumptions |
 | `viewer` | Read-only access to all inventory data |
 
+### Role sync to the SSO (2026-12-03)
+
+At every start, in the background, `internal/rolesync` pushes the roles a tenant admin can assign from Accounts (`warehouse_manager` and `stock_clerk`, scope `inventory`; `rbac.SSOCatalogue`) to `POST {AUTH_SERVICE_URL}/api/v1/s2s/roles/sync` with `X-API-Key: INTERNAL_SERVICE_KEY`, as one complete catalogue (`complete: true`). Each role carries the permission codes of its global role row as `cmd/seed` wrote them; if that read fails the role is pushed without them and a warning is logged. `inventory_admin` stays out (auth's `admin` maps to it), and so do `viewer` and `accountant`, which auth already holds under another scope.
+
+Failures retry with exponential backoff and jitter: 6 attempts, 15 s per call, delays from 2 s capped at 2 minutes. A 408, 429, 5xx or network error is retried and any other 4xx is not. After the last attempt it logs an error and gives up until the next start; startup never waits. Auth records the permissions with the push and does not link them to its roles, so tokens are unchanged.
+
 ### API Endpoints
 
 All RBAC endpoints are under `/{tenant}/` and require authentication:

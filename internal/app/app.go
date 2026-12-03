@@ -56,6 +56,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/platform/events"
 	"github.com/bengobox/inventory-service/internal/platform/subscriptions"
 	"github.com/bengobox/inventory-service/internal/platform/treasury"
+	"github.com/bengobox/inventory-service/internal/rolesync"
 	"github.com/bengobox/inventory-service/internal/services/usersync"
 	"github.com/bengobox/inventory-service/internal/shared/logger"
 )
@@ -128,6 +129,8 @@ type App struct {
 	saleGoodsConsumer             *consumers.SaleGoodsConsumer
 	notifHub                      *notifmod.Hub
 	stockNotifyConsumer           *consumers.StockNotifyEventsConsumer
+	// roleSync pushes the assignable inventory roles to auth-api in the background at start.
+	roleSync *rolesync.Syncer
 }
 
 func New(ctx context.Context) (*App, error) {
@@ -253,12 +256,6 @@ func New(ctx context.Context) (*App, error) {
 	rbacRepo := rbac.NewEntRepository(ormClient)
 	tenantSyncer := tenant.NewSyncer(ormClient, cfg.Auth.ServiceURL).WithDB(sqlDB)
 	rbacService := rbac.NewService(rbacRepo, log, tenantSyncer)
-	// Publish the assignable inventory roles to auth so Accounts can list them. Off the startup path.
-	go func() {
-		if err := rbac.PushRolesToAuthRegistry(context.Background(), cfg.Auth.ServiceURL, cfg.Auth.APIKey); err != nil {
-			log.Warn("auth role-registry push failed", zap.Error(err))
-		}
-	}()
 	userHandler := handlers.NewUserHandler(log, rbacService, syncService, rbacRepo)
 	rbacHandler := handlers.NewRBACHandler(log, rbacService, syncService, rbacRepo)
 	authHandler := handlers.NewAuthHandler(log, rbacService, ormClient, cfg.Auth.ServiceURL, cfg.Auth.APIKey)
@@ -580,10 +577,15 @@ func New(ctx context.Context) (*App, error) {
 		saleGoodsConsumer:             saleGoodsConsumer,
 		notifHub:                      notifHub,
 		stockNotifyConsumer:           stockNotifyConsumer,
+		roleSync:                      newRoleSync(cfg.Auth.ServiceURL, cfg.Auth.APIKey, rbacRepo, log),
 	}, nil
 }
 
 func (a *App) Run(ctx context.Context) error {
+	// Publish the assignable inventory roles to auth so Accounts can list them (bounded retries
+	// with backoff; never blocks the start).
+	a.roleSync.Start(ctx)
+
 	// Start auth events consumer for proactive user sync from auth-service
 	if a.authConsumer != nil && a.events != nil {
 		if err := a.authConsumer.Start(ctx, a.events); err != nil {

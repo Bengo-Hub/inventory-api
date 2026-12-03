@@ -1,58 +1,49 @@
 package rbac
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"strings"
-	"time"
+
+	"github.com/bengobox/inventory-service/internal/rolesync"
 )
 
 // registryRole is one role in the catalogue pushed to auth-api's role registry.
 type registryRole struct {
-	RoleCode    string `json:"role_code"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Scope       string `json:"scope,omitempty"`
+	RoleCode    string
+	Name        string
+	Description string
 }
 
 // assignableRoles are the inventory roles a tenant admin can give from Accounts. inventory_admin is
 // left out: the admin role already maps to it. viewer and accountant are in the catalogue already,
 // scoped to pos, and a push here would move them.
 var assignableRoles = []registryRole{
-	{RoleCode: RoleWarehouseManager, Name: "Warehouse Manager", Description: "Purchases, goods received, items, stock and stock counts.", Scope: ServiceTag},
-	{RoleCode: RoleStockClerk, Name: "Stock Clerk", Description: "Stock movements and counts. Can view purchases but not raise them.", Scope: ServiceTag},
+	{RoleCode: RoleWarehouseManager, Name: "Warehouse Manager", Description: "Purchases, goods received, items, stock and stock counts."},
+	{RoleCode: RoleStockClerk, Name: "Stock Clerk", Description: "Stock movements and counts. Can view purchases but not raise them."},
 }
 
-var registryHTTPClient = &http.Client{Timeout: 15 * time.Second}
+// PermissionsOf returns the permission codes of a global role; SSOCatalogue uses it to record each
+// role's permissions with the push.
+type PermissionsOf func(ctx context.Context, roleCode string) ([]string, error)
 
-// PushRolesToAuthRegistry publishes the assignable roles to auth-api so Accounts can list them and
-// count them as inventory roles. Auth upserts by role_code, so it is safe on every start. Best-effort:
-// the caller logs a failure, and an unset URL or key does nothing.
-func PushRolesToAuthRegistry(ctx context.Context, authURL, apiKey string) error {
-	authURL, apiKey = strings.TrimSpace(authURL), strings.TrimSpace(apiKey)
-	if authURL == "" || apiKey == "" {
-		return nil
+// SSOCatalogue is the catalogue pushed to auth-api's POST /api/v1/s2s/roles/sync
+// (internal/rolesync), scope inventory: the assignable roles, each with the permission codes of its
+// global role as cmd/seed wrote them. Auth only records the permissions. A failed read keeps the
+// role and leaves its permissions out (reported through onErr), so the push itself is never lost.
+func SSOCatalogue(ctx context.Context, perms PermissionsOf, onErr func(roleCode string, err error)) []rolesync.Role {
+	out := make([]rolesync.Role, 0, len(assignableRoles))
+	for _, r := range assignableRoles {
+		role := rolesync.Role{Code: r.RoleCode, Name: r.Name, Description: r.Description, Scope: ServiceTag}
+		if perms != nil {
+			codes, err := perms(ctx, r.RoleCode)
+			if err != nil {
+				if onErr != nil {
+					onErr(r.RoleCode, err)
+				}
+			} else {
+				role.Permissions = codes
+			}
+		}
+		out = append(out, role)
 	}
-	body, err := json.Marshal(map[string]any{"service": ServiceTag, "roles": assignableRoles})
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(authURL, "/")+"/api/v1/s2s/roles/sync", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-API-Key", apiKey)
-	resp, err := registryHTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("role registry sync: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("role registry sync: HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return out
 }
