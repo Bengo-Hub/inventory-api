@@ -186,6 +186,18 @@ func (_u *GoodsReceiptUpdate) SetUpdatedAt(v time.Time) *GoodsReceiptUpdate {
 	return _u
 }
 
+// SetMetadata sets the "metadata" field.
+func (_u *GoodsReceiptUpdate) SetMetadata(v map[string]interface{}) *GoodsReceiptUpdate {
+	_u.mutation.SetMetadata(v)
+	return _u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (_u *GoodsReceiptUpdate) ClearMetadata() *GoodsReceiptUpdate {
+	_u.mutation.ClearMetadata()
+	return _u
+}
+
 // AddLineIDs adds the "lines" edge to the GoodsReceiptLine entity by IDs.
 func (_u *GoodsReceiptUpdate) AddLineIDs(ids ...uuid.UUID) *GoodsReceiptUpdate {
 	_u.mutation.AddLineIDs(ids...)
@@ -331,6 +343,12 @@ func (_u *GoodsReceiptUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(goodsreceipt.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.Metadata(); ok {
+		_spec.SetField(goodsreceipt.FieldMetadata, field.TypeJSON, value)
+	}
+	if _u.mutation.MetadataCleared() {
+		_spec.ClearField(goodsreceipt.FieldMetadata, field.TypeJSON)
 	}
 	if _u.mutation.LinesCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -553,6 +571,18 @@ func (_u *GoodsReceiptUpdateOne) SetUpdatedAt(v time.Time) *GoodsReceiptUpdateOn
 	return _u
 }
 
+// SetMetadata sets the "metadata" field.
+func (_u *GoodsReceiptUpdateOne) SetMetadata(v map[string]interface{}) *GoodsReceiptUpdateOne {
+	_u.mutation.SetMetadata(v)
+	return _u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (_u *GoodsReceiptUpdateOne) ClearMetadata() *GoodsReceiptUpdateOne {
+	_u.mutation.ClearMetadata()
+	return _u
+}
+
 // AddLineIDs adds the "lines" edge to the GoodsReceiptLine entity by IDs.
 func (_u *GoodsReceiptUpdateOne) AddLineIDs(ids ...uuid.UUID) *GoodsReceiptUpdateOne {
 	_u.mutation.AddLineIDs(ids...)
@@ -728,6 +758,12 @@ func (_u *GoodsReceiptUpdateOne) sqlSave(ctx context.Context) (_node *GoodsRecei
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(goodsreceipt.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.Metadata(); ok {
+		_spec.SetField(goodsreceipt.FieldMetadata, field.TypeJSON, value)
+	}
+	if _u.mutation.MetadataCleared() {
+		_spec.ClearField(goodsreceipt.FieldMetadata, field.TypeJSON)
 	}
 	if _u.mutation.LinesCleared() {
 		edge := &sqlgraph.EdgeSpec{

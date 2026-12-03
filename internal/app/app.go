@@ -339,6 +339,8 @@ func New(ctx context.Context) (*App, error) {
 	inventoryExtrasHandler.SetVendorBalances(vendorbalances.NewService(ormClient, treasuryClient, log))
 	// Purchase orders are checked against treasury budgets before they are sent.
 	inventoryExtrasHandler.SetBudgetChecker(treasuryClient)
+	// Pay on receipt: treasury settlement accounts and the receipt's bill state (settle_error).
+	inventoryExtrasHandler.SetSettlementTreasury(treasuryClient)
 	bundleSvc := bundles.NewService(ormClient, log)
 	inventoryExtrasHandler.SetBundleService(bundleSvc)
 	varianceSvc := recipes.NewVarianceService(ormClient, log, cfg.Services.OrderingURL, cfg.Services.POSURL, cfg.Auth.APIKey)

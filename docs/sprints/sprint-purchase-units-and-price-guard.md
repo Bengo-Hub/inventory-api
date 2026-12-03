@@ -133,6 +133,40 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
   - Scripts are in `D:\tmp\alpha`.
 - Final check across all tenants: every balance sheet foots, no journal is unbalanced, and no duplicate bill or reused manual reference remains.
 
+### Pay suppliers on receipt (2026-12-02)
+Shops often pay the supplier in cash or by M-PESA when the goods arrive, then had to find the bill in treasury and pay it again by hand. A receipt can now record that payment, and treasury pays the bill it raises for the receipt.
+
+- Setting (inventory settings bag, off by default), saved with `PUT /inventory/settings`:
+  ```json
+  "receipt_settlement": {"auto_settle_on_receipt": true, "default_account_id": "<treasury bank account id>", "default_method": "cash"}
+  ```
+  - It lives in inventory because it decides what the receiving dialog offers. The account is a treasury `bank_accounts` id, and treasury checks it when paying, so treasury still owns the money side.
+  - `ValidateSettings` refuses a non-boolean switch, an account that is not a UUID and an online method.
+- Goods receipt dialog:
+  - Setting off: a line suggests "Pay suppliers on receipt? Turn on auto-settle". Users with `inventory.settings.change` or `inventory.settings.manage` (owners pass) can turn it on from there.
+  - Setting on: a "Settle now" section, ticked by default, with the account it was paid from (the tenant default, else the first cash account), the method (cash, M-PESA sent by hand, bank transfer, bank, cheque, card, other), and the reference.
+  - The reference is required for M-PESA sent by hand, bank transfer, bank and cheque. Treasury refuses one already used (payref, 409 `DUPLICATE_PAYMENT_REFERENCE` on the manual pay endpoint).
+  - Either tick the lines paid (untick a line not paid yet) or enter the amount paid, which is spread over the received lines by cost to the cent.
+  - The section always shows what will be settled, from which account, and what stays open on the bill. Line amounts are at the order price with VAT added when charged on top, which is what the bill carries.
+- inventory-api:
+  - `goods_receipts.metadata` jsonb (migration 20261202120000) keeps the instruction on the draft as `settlement`, so it survives an approval before posting.
+  - `goods_receipt.posted` gains `settlement`: `{account_id, method, reference, mode: "lines"|"amount", amount, lines: [{po_line_id, item_id, amount}]}`. In amount mode the lines are the prorated split, capped at the receipt total.
+  - `GET /inventory/settlement-accounts`: treasury's active cash, bank and mobile money accounts (cash first) with the setting.
+  - `GET /inventory/goods-receipts/{id}/bill`: the bill treasury raised for the receipt (number, status, paid, `settle_error`), read from treasury's by-source endpoint. The receipt drawer shows it.
+- treasury-api:
+  - `GoodsReceiptBillSubscriber` creates the bill as before. With `settlement` it pays through the existing auto-pay path (`autoPayBill` into `PayBill`), so the payment row, AP lines, cash or bank journal, supplier balance and approval gate are the same as a manual payment. A receipt's settlement wins over the supplier's own auto-pay, so one bill is never paid twice.
+  - Lines mode pays the bill amount of the ticked lines; amount mode pays the amount. Every line ticked, or an amount that covers the bill, pays the bill in full.
+  - A bill held by the over-PO guard is never paid; it gets `settle_error` saying why.
+  - The account must be the tenant's active cash, bank or mobile money account.
+  - `PayBill` now checks a manual reference with `payref.CheckUnused` for offline methods.
+  - A payment that fails leaves the bill open with `settle_error` and `settle_error_at` in its metadata. The supplier's auto-pay failures are recorded the same way. Any later payment clears them.
+  - Only a payment that lost a race on the bill is retried, three times with doubling backoff from 200 ms.
+  - The by-source endpoint returns `settle_error`.
+- Tests:
+  - inventory-api `extras_grn_settlement_test.go`: proration adds up to the cent, line amounts with VAT, both payload modes, the amount cap, validation and the metadata round trip. `tenantconfig/receipt_settlement_test.go` covers the setting.
+  - treasury-api `receipt_settlement_test.go`: the payment request for each mode. `goods_receipt_settlement_db_test.go` runs the subscriber on the local database: full and partial payments, a held bill not paid, and a reused M-PESA code leaving the bill open.
+  - inventory-ui `node-tests/receipt-settlement.test.ts`: proration and the preview.
+
 ## Shipped
 - inventory-api 38c6b55 (deployed 2026-12-01, the settings migration is live), 0d627b2; treasury-api bbc51ba5, bc0a0dd3; pos-api 40b877b6; inventory-ui 35105a1.
 
@@ -159,3 +193,7 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
   - 5 unclear quantities (mozzarella, Blue Curacao, chicken burger, apples).
 - The cheese and capsicum PO lines still read as fully received. The 41 PO-level bills with no goods receipt link were not compared.
 - 30 sellable goods and the Camino Blanco bottle still have no cost. These are filled from their latest lots during the repair.
+- Pay on receipt:
+  - The ent code for `goods_receipts.metadata` was written by hand to match the generator. Run `go generate ./internal/ent` once and check it gives no diff.
+  - Treasury's bills page does not show `settle_error` yet; it is in the bill's metadata.
+  - The inventory settings page has no card for `receipt_settlement` yet (default account and method are set through the API or by turning it on from the receipt dialog).

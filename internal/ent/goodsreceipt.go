@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -40,6 +41,8 @@ type GoodsReceipt struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	// Open bag for receipt details that need no column of their own, e.g. settlement: the supplier payment made on receipt (Settle now)
+	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GoodsReceiptQuery when eager-loading is set.
 	Edges        GoodsReceiptEdges `json:"edges"`
@@ -71,6 +74,8 @@ func (*GoodsReceipt) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case goodsreceipt.FieldSupplierID, goodsreceipt.FieldWarehouseID, goodsreceipt.FieldReceivedBy:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case goodsreceipt.FieldMetadata:
+			values[i] = new([]byte)
 		case goodsreceipt.FieldGrnNumber, goodsreceipt.FieldStatus, goodsreceipt.FieldNotes:
 			values[i] = new(sql.NullString)
 		case goodsreceipt.FieldReceivedDate, goodsreceipt.FieldCreatedAt, goodsreceipt.FieldUpdatedAt:
@@ -167,6 +172,14 @@ func (_m *GoodsReceipt) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.UpdatedAt = value.Time
 			}
+		case goodsreceipt.FieldMetadata:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field metadata", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Metadata); err != nil {
+					return fmt.Errorf("unmarshal field metadata: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -246,6 +259,9 @@ func (_m *GoodsReceipt) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("updated_at=")
 	builder.WriteString(_m.UpdatedAt.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("metadata=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Metadata))
 	builder.WriteByte(')')
 	return builder.String()
 }

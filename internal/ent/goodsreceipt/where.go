@@ -616,6 +616,16 @@ func UpdatedAtLTE(v time.Time) predicate.GoodsReceipt {
 	return predicate.GoodsReceipt(sql.FieldLTE(FieldUpdatedAt, v))
 }
 
+// MetadataIsNil applies the IsNil predicate on the "metadata" field.
+func MetadataIsNil() predicate.GoodsReceipt {
+	return predicate.GoodsReceipt(sql.FieldIsNull(FieldMetadata))
+}
+
+// MetadataNotNil applies the NotNil predicate on the "metadata" field.
+func MetadataNotNil() predicate.GoodsReceipt {
+	return predicate.GoodsReceipt(sql.FieldNotNull(FieldMetadata))
+}
+
 // HasLines applies the HasEdge predicate on the "lines" edge.
 func HasLines() predicate.GoodsReceipt {
 	return predicate.GoodsReceipt(func(s *sql.Selector) {

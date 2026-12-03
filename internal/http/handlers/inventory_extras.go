@@ -54,6 +54,9 @@ type InventoryExtrasHandler struct {
 	// recipeRecoster recosts the recipes that use an item whose standard cost a goods receipt
 	// just moved. Nil leaves recipes at their old cost until someone recosts them by hand.
 	recipeRecoster recipeRecoster
+	// settleTreasury lists the accounts a supplier can be paid from on receipt and reads the
+	// receipt's bill state. Nil serves an empty account list and no bill.
+	settleTreasury settlementTreasury
 }
 
 // recipeRecoster is recipes.Service's background cascade (see RecostAfterCommit).

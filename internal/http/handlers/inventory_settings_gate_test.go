@@ -59,6 +59,48 @@ func TestLockedSettingEnable(t *testing.T) {
 			enabled: none,
 			want:    "multi_branch_pricing",
 		},
+		{
+			name:    "turning pay-on-receipt on needs receipt_auto_settle",
+			input:   updateInventorySettingsInput{Settings: map[string]any{"receipt_settlement": map[string]any{"auto_settle_on_receipt": true}}},
+			enabled: none,
+			want:    "receipt_auto_settle",
+		},
+		{
+			name:  "pay-on-receipt already on keeps saving after a downgrade",
+			input: updateInventorySettingsInput{Settings: map[string]any{"receipt_settlement": map[string]any{"auto_settle_on_receipt": true, "default_method": "cash"}}},
+			stored: ent.TenantInventoryConfig{Settings: map[string]any{
+				"receipt_settlement": map[string]any{"auto_settle_on_receipt": true},
+			}},
+			enabled: none,
+		},
+		{
+			name:    "turning pay-on-receipt off is allowed",
+			input:   updateInventorySettingsInput{Settings: map[string]any{"receipt_settlement": map[string]any{"auto_settle_on_receipt": false}}},
+			enabled: none,
+		},
+		{
+			name:    "own price guard factors need purchase_price_guard",
+			input:   updateInventorySettingsInput{Settings: map[string]any{"price_guard": map[string]any{"warn_factor": 4.0}}},
+			enabled: none,
+			want:    "purchase_price_guard",
+		},
+		{
+			name:    "clearing the price guard factors is allowed",
+			input:   updateInventorySettingsInput{Settings: map[string]any{"price_guard": nil}},
+			stored:  ent.TenantInventoryConfig{Settings: map[string]any{"price_guard": map[string]any{"warn_factor": 4.0}}},
+			enabled: none,
+		},
+		{
+			name:    "resending the stored price guard factors is allowed",
+			input:   updateInventorySettingsInput{Settings: map[string]any{"price_guard": map[string]any{"warn_factor": 4.0}}},
+			stored:  ent.TenantInventoryConfig{Settings: map[string]any{"price_guard": map[string]any{"warn_factor": 4.0}}},
+			enabled: none,
+		},
+		{
+			name:    "a plan with both may change both",
+			input:   updateInventorySettingsInput{Settings: map[string]any{"price_guard": map[string]any{"warn_factor": 5.0}, "receipt_settlement": map[string]any{"auto_settle_on_receipt": true}}},
+			enabled: all,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

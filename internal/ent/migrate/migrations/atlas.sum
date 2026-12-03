@@ -1,4 +1,4 @@
-h1:vEobCVSr42OU9iXrY+PYldNcRiboOL1Lq8oxAy3AWW4=
+h1:ZMDUnnVLWolgVaQu9ZmjKd9FiB+LYg9hnuZCRJHrFBk=
 20260324205723_initial_schema.sql h1:8Pvg7X68XanRIwgOCsYPJ2pb0ikpHw4VY9c2ERtd1P8=
 20260401110914_add_warehouse_coords.sql h1:eo4HdfEz8Td3AYrQzB6y9Tk4llWJwiBzFdDbtXVXkRA=
 20260520185123_add_warehouse_outlet_id.sql h1:ZThVFXdgBR6za1U9ESAykBPfMopCBGsJcOQdyqws448=
@@ -102,3 +102,4 @@ h1:vEobCVSr42OU9iXrY+PYldNcRiboOL1Lq8oxAy3AWW4=
 20261113200000_consumption_line_crm_contact.sql h1:LMNgeYWVs4UTMif4E+pqREb3r+OVkNv/UV3hVCbsCkE=
 20261127045154_grn_line_close_remaining.sql h1:hTHp98OYVDA6NdhgRixBqtTCUs9q7WdT2wOvEcBvL4I=
 20261201120000_tenant_inventory_config_settings.sql h1:504Ywgl7k2s/XXZfW40MnFHTI+S9jG6i+CDCYAqi0aI=
+20261202120000_goods_receipt_metadata.sql h1:wqoZMgwqjLI/YkCtBL+Nh3DNOe4kPfJLlvYntRIycAs=

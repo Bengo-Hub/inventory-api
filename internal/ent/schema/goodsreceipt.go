@@ -29,6 +29,7 @@ func (GoodsReceipt) Fields() []ent.Field {
 		field.Text("notes").Optional(),
 		field.Time("created_at").Default(time.Now).Immutable(),
 		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now),
+		field.JSON("metadata", map[string]any{}).Optional().Comment("Open bag for receipt details that need no column of their own, e.g. settlement: the supplier payment made on receipt (Settle now)"),
 	}
 }
 

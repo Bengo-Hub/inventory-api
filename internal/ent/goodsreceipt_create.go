@@ -155,6 +155,12 @@ func (_c *GoodsReceiptCreate) SetNillableUpdatedAt(v *time.Time) *GoodsReceiptCr
 	return _c
 }
 
+// SetMetadata sets the "metadata" field.
+func (_c *GoodsReceiptCreate) SetMetadata(v map[string]interface{}) *GoodsReceiptCreate {
+	_c.mutation.SetMetadata(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GoodsReceiptCreate) SetID(v uuid.UUID) *GoodsReceiptCreate {
 	_c.mutation.SetID(v)
@@ -353,6 +359,10 @@ func (_c *GoodsReceiptCreate) createSpec() (*GoodsReceipt, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(goodsreceipt.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
+	}
+	if value, ok := _c.mutation.Metadata(); ok {
+		_spec.SetField(goodsreceipt.FieldMetadata, field.TypeJSON, value)
+		_node.Metadata = value
 	}
 	if nodes := _c.mutation.LinesIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -563,6 +573,24 @@ func (u *GoodsReceiptUpsert) SetUpdatedAt(v time.Time) *GoodsReceiptUpsert {
 // UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
 func (u *GoodsReceiptUpsert) UpdateUpdatedAt() *GoodsReceiptUpsert {
 	u.SetExcluded(goodsreceipt.FieldUpdatedAt)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *GoodsReceiptUpsert) SetMetadata(v map[string]interface{}) *GoodsReceiptUpsert {
+	u.Set(goodsreceipt.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *GoodsReceiptUpsert) UpdateMetadata() *GoodsReceiptUpsert {
+	u.SetExcluded(goodsreceipt.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *GoodsReceiptUpsert) ClearMetadata() *GoodsReceiptUpsert {
+	u.SetNull(goodsreceipt.FieldMetadata)
 	return u
 }
 
@@ -782,6 +810,27 @@ func (u *GoodsReceiptUpsertOne) SetUpdatedAt(v time.Time) *GoodsReceiptUpsertOne
 func (u *GoodsReceiptUpsertOne) UpdateUpdatedAt() *GoodsReceiptUpsertOne {
 	return u.Update(func(s *GoodsReceiptUpsert) {
 		s.UpdateUpdatedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *GoodsReceiptUpsertOne) SetMetadata(v map[string]interface{}) *GoodsReceiptUpsertOne {
+	return u.Update(func(s *GoodsReceiptUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *GoodsReceiptUpsertOne) UpdateMetadata() *GoodsReceiptUpsertOne {
+	return u.Update(func(s *GoodsReceiptUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *GoodsReceiptUpsertOne) ClearMetadata() *GoodsReceiptUpsertOne {
+	return u.Update(func(s *GoodsReceiptUpsert) {
+		s.ClearMetadata()
 	})
 }
 
@@ -1168,6 +1217,27 @@ func (u *GoodsReceiptUpsertBulk) SetUpdatedAt(v time.Time) *GoodsReceiptUpsertBu
 func (u *GoodsReceiptUpsertBulk) UpdateUpdatedAt() *GoodsReceiptUpsertBulk {
 	return u.Update(func(s *GoodsReceiptUpsert) {
 		s.UpdateUpdatedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *GoodsReceiptUpsertBulk) SetMetadata(v map[string]interface{}) *GoodsReceiptUpsertBulk {
+	return u.Update(func(s *GoodsReceiptUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *GoodsReceiptUpsertBulk) UpdateMetadata() *GoodsReceiptUpsertBulk {
+	return u.Update(func(s *GoodsReceiptUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *GoodsReceiptUpsertBulk) ClearMetadata() *GoodsReceiptUpsertBulk {
+	return u.Update(func(s *GoodsReceiptUpsert) {
+		s.ClearMetadata()
 	})
 }
 

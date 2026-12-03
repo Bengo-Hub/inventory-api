@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -280,6 +281,32 @@ func lockedSettingEnable(input updateInventorySettingsInput, cfg *ent.TenantInve
 	for _, t := range toggles {
 		if t.requested != nil && *t.requested && !t.stored && !featureEnabled(t.feature) {
 			return t.feature
+		}
+	}
+	return lockedBagChange(input.Settings, cfg, featureEnabled)
+}
+
+// lockedBagChange is lockedSettingEnable for the settings bag: turning pay-on-receipt on needs
+// receipt_auto_settle, and setting the tenant's own price guard factors needs purchase_price_guard
+// (the guard itself always runs on the platform factors). Turning either off, clearing it or
+// resending the stored value is never refused.
+func lockedBagChange(settings map[string]any, cfg *ent.TenantInventoryConfig, featureEnabled func(string) bool) string {
+	if len(settings) == 0 {
+		return ""
+	}
+	if raw, ok := settings[tenantconfig.ReceiptSettlementKey].(map[string]any); ok {
+		on, _ := raw["auto_settle_on_receipt"].(bool)
+		if on && !tenantconfig.ReceiptSettlementFor(cfg).AutoSettleOnReceipt && !featureEnabled("receipt_auto_settle") {
+			return "receipt_auto_settle"
+		}
+	}
+	if raw, present := settings["price_guard"]; present && raw != nil {
+		var stored any
+		if cfg != nil && cfg.Settings != nil {
+			stored = cfg.Settings["price_guard"]
+		}
+		if !reflect.DeepEqual(raw, stored) && !featureEnabled("purchase_price_guard") {
+			return "purchase_price_guard"
 		}
 	}
 	return ""

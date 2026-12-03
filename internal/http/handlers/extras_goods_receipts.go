@@ -29,6 +29,7 @@ import (
 	invmiddleware "github.com/bengobox/inventory-service/internal/http/middleware"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
+	"github.com/bengobox/inventory-service/internal/modules/tenantconfig"
 )
 
 // actorFromContext resolves the acting user from the request's auth claims for audit entries
@@ -89,6 +90,9 @@ type grnPayload struct {
 	// Same as on a purchase order: accepts the price guard's warnings, with a reason.
 	ConfirmPriceDeviation bool   `json:"confirm_price_deviation,omitempty"`
 	PriceDeviationReason  string `json:"price_deviation_reason,omitempty"`
+	// Settlement records that the supplier was paid on receipt (Settle now); only accepted while
+	// the tenant setting receipt_settlement.auto_settle_on_receipt is on. See extras_grn_settlement.go.
+	Settlement *grnSettlementInput `json:"settlement,omitempty"`
 }
 
 // grnLinesForGuard checks only lines that carry their own price; a line without one is billed
@@ -153,6 +157,8 @@ type grnDTO struct {
 	// stock, surfaced so admins/managers can audit purchases the same way as adjustments.
 	ReceivedByName string       `json:"received_by_name,omitempty"`
 	Lines          []grnLineDTO `json:"lines,omitempty"`
+	// Settlement is the payment recorded on receipt (Settle now), if any.
+	Settlement *grnSettlementInput `json:"settlement,omitempty"`
 }
 
 func grnToDTO(g *ent.GoodsReceipt, lines []*ent.GoodsReceiptLine) grnDTO {
@@ -160,6 +166,7 @@ func grnToDTO(g *ent.GoodsReceipt, lines []*ent.GoodsReceiptLine) grnDTO {
 		ID: g.ID, GrnNumber: g.GrnNumber, PurchaseOrderID: g.PurchaseOrderID,
 		SupplierID: g.SupplierID, WarehouseID: g.WarehouseID, Status: string(g.Status),
 		Notes: g.Notes, ReceivedDate: g.ReceivedDate, ReceivedBy: g.ReceivedBy,
+		Settlement: grnSettlementFromMetadata(g.Metadata),
 	}
 	for _, l := range lines {
 		dto.Lines = append(dto.Lines, grnLineDTO{
@@ -238,6 +245,10 @@ func (h *InventoryExtrasHandler) registerGoodsReceiptRoutes(r chi.Router, perm f
 	r.Get("/inventory/goods-receipts", h.ListGoodsReceipts)
 	r.Get("/inventory/goods-receipts/{grnID}", h.GetGoodsReceipt)
 	r.Get("/inventory/goods-receipts/{grnID}/pdf", h.GenerateGoodsReceiptPDF)
+	// Pay on receipt: the supplier bill treasury raised for the receipt (with settle_error), and
+	// the treasury accounts a supplier can be paid from.
+	r.Get("/inventory/goods-receipts/{grnID}/bill", h.GetGoodsReceiptBill)
+	r.Get("/inventory/settlement-accounts", h.ListSettlementAccounts)
 	r.With(perm(add)).Post("/inventory/purchase-orders/{poID}/goods-receipts", h.CreateGoodsReceipt)
 	// Idempotency-Key guarded: a retried post (flaky connection, terminal replay) must not
 	// double-create cost layers or double-advance the PO.
@@ -472,6 +483,18 @@ func (h *InventoryExtrasHandler) CreateGoodsReceipt(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusUnprocessableEntity, code, msg)
 		return
 	}
+	if req.Settlement != nil && !receiptAutoSettleAllowed(r) {
+		// The plan has no pay-on-receipt: the receipt still posts, only the payment is not recorded.
+		h.log.Warn("goods receipt settlement dropped: plan lacks receipt_auto_settle", zap.String("tenant_id", tenantID.String()))
+		req.Settlement = nil
+	}
+	if req.Settlement != nil {
+		setting := tenantconfig.ReceiptSettlementFor(tenantconfig.Get(r.Context(), h.orm, tenantID))
+		if code, msg := validateGRNSettlement(req.Settlement, setting, req.Lines); code != "" {
+			writeError(w, http.StatusUnprocessableEntity, code, msg)
+			return
+		}
+	}
 	if gl := grnLinesForGuard(req.Lines, poLines); len(gl) > 0 {
 		guard, gerr := h.checkPurchasePrices(r.Context(), tenantID, gl)
 		if gerr != nil {
@@ -499,6 +522,9 @@ func (h *InventoryExtrasHandler) CreateGoodsReceipt(w http.ResponseWriter, r *ht
 		SetReceivedDate(receivedDate)
 	if req.ReceivedBy != nil {
 		create = create.SetReceivedBy(*req.ReceivedBy)
+	}
+	if req.Settlement != nil {
+		create = create.SetMetadata(map[string]any{grnSettlementMetaKey: req.Settlement.metadata()})
 	}
 	g, err := create.Save(r.Context())
 	if err != nil {
@@ -1047,6 +1073,10 @@ func (h *InventoryExtrasHandler) postGoodsReceiptCore(ctx context.Context, tenan
 	}
 	for k, v := range supplierPaymentFields(po) {
 		grPayload[k] = v
+	}
+	// Paid on receipt (Settle now): treasury pays the bill it creates for this receipt.
+	if st := grnSettlementFromMetadata(g.Metadata); st != nil {
+		grPayload["settlement"] = buildGRNSettlementPayload(st, settlementLinesFromEvent(grLineArr))
 	}
 	h.publishOutbox(ctx, tenantID, "inventory", g.ID, "goods_receipt.posted", grPayload)
 	// On full receipt, emit the enriched purchase_order.received event for treasury auto-payout.
