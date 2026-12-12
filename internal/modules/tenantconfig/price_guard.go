@@ -55,6 +55,9 @@ func ValidateSettings(s map[string]any) error {
 	if err := validateReceiptSettlement(s); err != nil {
 		return err
 	}
+	if err := validateReorder(s); err != nil {
+		return err
+	}
 	raw, present := s["price_guard"]
 	if !present || raw == nil {
 		return nil

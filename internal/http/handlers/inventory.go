@@ -340,6 +340,7 @@ func (h *InventoryHandler) RegisterRoutes(r chi.Router) {
 		inv.Get("/reports/deadstock.pdf", h.StockDeadstockReportPDF)
 		inv.Get("/reports/fast-moving", h.StockFastMovingReport)
 		inv.Get("/reports/fast-moving.pdf", h.StockFastMovingReportPDF)
+		inv.Get("/reports/reorder-suggestions", h.ReorderSuggestions)
 
 		// Recipes / BOM — hospitality & quick_service (menu recipes), warehouse &
 		// manufacturing (bills of materials), plus retail (fractional/refill sale
