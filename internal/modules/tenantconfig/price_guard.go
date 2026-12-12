@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/bengobox/inventory-service/internal/ent"
+	"github.com/bengobox/inventory-service/internal/modules/interchangeable"
 )
 
 // Platform defaults for the purchase price guard, overridable per platform with
@@ -56,6 +57,9 @@ func ValidateSettings(s map[string]any) error {
 		return err
 	}
 	if err := validateReorder(s); err != nil {
+		return err
+	}
+	if err := interchangeable.ValidateSetting(s); err != nil {
 		return err
 	}
 	raw, present := s["price_guard"]

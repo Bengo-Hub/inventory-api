@@ -272,6 +272,10 @@ func (h *InventoryHandler) RegisterRoutes(r chi.Router) {
 		inv.With(perm(rbac.PermItemsDelete)).Post("/items/{sku}/eol", h.MarkItemEOL)
 		inv.With(perm(rbac.PermItemsDelete)).Post("/items/{sku}/eol/restore", h.RestoreItemEOL)
 		inv.Get("/items/{itemId}/variants", h.ListItemVariants)
+		// Interchangeable items (C37, tenant setting interchangeable_items, off by default): the
+		// alternatives the till can sell in place of this item, with stock at the outlet.
+		inv.Get("/items/{itemId}/alternatives", h.GetItemAlternatives)
+		inv.With(perm(rbac.PermItemsChange)).Put("/items/{itemId}/interchangeable", h.SetItemInterchangeable)
 		// Variant matrix (size x colour ...): creates/updates/deactivates the variant child items.
 		inv.With(perm(rbac.PermVariantsChange)).Put("/items/{itemId}/variants", h.SaveItemVariants)
 

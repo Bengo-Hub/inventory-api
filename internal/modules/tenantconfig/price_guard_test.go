@@ -39,6 +39,7 @@ func TestValidateSettings(t *testing.T) {
 		{"price_guard": nil},
 		{"price_guard": map[string]any{"warn_factor": 3.0, "block_factor": 20.0}},
 		{"other": "x"},
+		{"interchangeable_items": map[string]any{"enabled": true}},
 	}
 	for _, s := range ok {
 		if err := ValidateSettings(s); err != nil {
@@ -50,6 +51,7 @@ func TestValidateSettings(t *testing.T) {
 		{"price_guard": map[string]any{"warn_factor": 0.5}},
 		{"price_guard": map[string]any{"block_factor": "x"}},
 		{"price_guard": map[string]any{"warn_factor": 10.0, "block_factor": 5.0}},
+		{"interchangeable_items": map[string]any{"enabled": "yes"}},
 	}
 	for _, s := range bad {
 		if err := ValidateSettings(s); err == nil {
