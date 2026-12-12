@@ -86,7 +86,16 @@ func (h *InventoryHandler) bulkImportCSV(r *http.Request, tenantID uuid.UUID, fi
 
 	colIdx := make(map[string]int, len(header))
 	for i, c := range header {
-		colIdx[strings.ToLower(strings.TrimSpace(c))] = i
+		colIdx[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(c, "\ufeff")))] = i
+	}
+	// A WooCommerce product export is converted onto the import's own columns.
+	var wooIdx map[string]int
+	if isWooCommerceHeader(colIdx) {
+		wooIdx = colIdx
+		colIdx = make(map[string]int, len(wooCanonicalHeader))
+		for i, c := range wooCanonicalHeader {
+			colIdx[c] = i
+		}
 	}
 	col := func(row []string, name string) string {
 		i, ok := colIdx[name]
@@ -113,6 +122,17 @@ func (h *InventoryHandler) bulkImportCSV(r *http.Request, tenantID uuid.UUID, fi
 
 	rows, _ := reader.ReadAll()
 	var res importResult
+	if wooIdx != nil {
+		converted := make([][]string, 0, len(rows))
+		for _, row := range rows {
+			if out, ok := wooRow(wooIdx, row); ok {
+				converted = append(converted, out)
+			} else {
+				res.Skipped++
+			}
+		}
+		rows = converted
+	}
 	for _, row := range rows {
 		sku := col(row, "sku")
 		name := col(row, "name")
@@ -126,6 +146,12 @@ func (h *InventoryHandler) bulkImportCSV(r *http.Request, tenantID uuid.UUID, fi
 			h.ensureBrand(r, tenantID, brandName, brandMap)
 		}
 		dto := buildItemDTOFromRow(col, row, catMap, unitMap, brandMap)
+		if urls := col(row, "woo_image_urls"); urls != "" {
+			if dto.Metadata == nil {
+				dto.Metadata = map[string]any{}
+			}
+			dto.Metadata[metaWooImageURLs] = strings.Split(urls, ",")
+		}
 		parentID, linkErr := linkImportVariant(col, row, &dto, skuToID)
 		if linkErr != nil {
 			res.Failed++

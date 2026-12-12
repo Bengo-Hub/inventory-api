@@ -97,3 +97,14 @@ Sprint 1 + Sprint 2 + ERP Gaps sprint are substantially complete. The following 
 | SKU mismatch between ordering menu and inventory seed | Orders fail stock check | Cross-reference seed data with ordering-backend `MenuItems` before March 10 |
 | Recipe/BOM not seeded in time | Ingredient-level tracking unavailable | Fallback: treat finished-good SKU as 1:1 with inventory item (no BOM explosion) |
 | Atlas migration breaks existing data | Production downtime | Generate Atlas baseline from current schema, test on staging before cutover |
+
+## Commerce and stock backlog (December 2026)
+
+Source: [cash control and commerce backlog](https://github.com/Bengo-Hub/codevertex-private-docs/blob/main/shared-docs-internal/backlog/2026-12-cash-control-commerce-backlog.md) (private), raised from a client proposal in December 2026. Item numbers (C1, C2 ...) match that doc.
+
+- [ ] C37: Interchangeable items: a substitute group or one-way alternative between items, owned here. POS shows the alternative and its stock; the sale deducts the item that actually left the shelf. Report substitutions per branch. Tenant setting, off by default.
+- [ ] C18: Reorder suggestions from sales velocity per outlet.
+- [ ] C17: A lorry or van can be a selling outlet with its own stock location.
+- [x] C21: WooCommerce importer. The CSV import recognises WooCommerce's own product export and maps SKU, name, description, regular price, category (deepest level), brand, stock, published, tags and weight. Variable, grouped and external parents are skipped and counted as `skipped`; variations import as items. Old image addresses are kept in item metadata `woo_image_urls` for a copy step.
+- [ ] C21 follow-up: copy the `woo_image_urls` images into object storage before the domain moves, and the 301 map in ordering-frontend.
+- [ ] C14: Stock issue tagged with `project_id` for contract deliveries.

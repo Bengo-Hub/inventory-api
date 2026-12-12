@@ -2856,6 +2856,7 @@ type importResult struct {
 	Created int      `json:"created"`
 	Updated int      `json:"updated"`
 	Failed  int      `json:"failed"`
+	Skipped int      `json:"skipped,omitempty"`
 	Errors  []string `json:"errors,omitempty"`
 }
 
