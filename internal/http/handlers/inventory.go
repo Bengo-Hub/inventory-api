@@ -393,6 +393,8 @@ func (h *InventoryHandler) RegisterRoutes(r chi.Router) {
 
 		// CSV bulk import (legacy — items only) — requires bulk_import feature
 		inv.With(authclient.RequireFeatureCode("bulk_import"), perm(rbac.PermItemsAdd)).Post("/items/import", h.ImportItems)
+		// Copies a WooCommerce store's old images into storage after an import (background job).
+		inv.With(authclient.RequireFeatureCode("bulk_import"), perm(rbac.PermItemsChange)).Post("/items/import/woo-images", h.CopyWooImages)
 		// Multi-format bulk import (CSV/XLSX — items, recipes, modifiers, stock) — requires bulk_import feature
 		inv.With(authclient.RequireFeatureCode("bulk_import"), perm(rbac.PermItemsAdd)).Post("/bulk-import", h.BulkImport)
 		inv.With(authclient.RequireFeatureCode("bulk_import")).Get("/import-template", h.ImportTemplate)
@@ -2858,6 +2860,7 @@ type importResult struct {
 	Updated int      `json:"updated"`
 	Failed  int      `json:"failed"`
 	Skipped int      `json:"skipped,omitempty"`
+	Source  string   `json:"source,omitempty"` // a recognised foreign export ("woocommerce"), for the UI's follow-ups
 	Errors  []string `json:"errors,omitempty"`
 }
 

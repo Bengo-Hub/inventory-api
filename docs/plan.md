@@ -107,5 +107,10 @@ Source: [cash control and commerce backlog](https://github.com/Bengo-Hub/codever
 - [ ] C18 follow-up: "Create purchase order" from the selected suggestions, grouped by preferred supplier.
 - [ ] C17: A lorry or van can be a selling outlet with its own stock location.
 - [x] C21: WooCommerce importer. The CSV import recognises WooCommerce's own product export and maps SKU, name, description, regular price, category (deepest level), brand, stock, published, tags and weight. Variable, grouped and external parents are skipped and counted as `skipped`; variations import as items. Old image addresses are kept in item metadata `woo_image_urls` for a copy step.
-- [ ] C21 follow-up: copy the `woo_image_urls` images into object storage before the domain moves, and the 301 map in ordering-frontend.
+- [x] C21 follow-up: the 301 map is live in ordering-frontend (26814fa). `POST /inventory/items/import/woo-images` queues a background job that copies every item's `woo_image_urls` into object storage while the old site is still up. The job:
+  - runs with 3 at a time, fetching from public hosts only (netguard), at most 15 MB per image, with 2 retries on a 5xx or network error and no retry on a 4xx;
+  - stores each image through the same rules as an upload;
+  - applies the same plan limits: one image always, more only with the multiple-images feature, up to the per-item cap;
+  - clears `woo_image_urls` and keeps the failures in `woo_image_urls_failed`.
+- [ ] C21 follow-up: an inventory-ui button on the import screen to start the copy and show the job.
 - [ ] C14: Stock issue tagged with `project_id` for contract deliveries.

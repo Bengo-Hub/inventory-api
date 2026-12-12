@@ -123,6 +123,7 @@ func (h *InventoryHandler) bulkImportCSV(r *http.Request, tenantID uuid.UUID, fi
 	rows, _ := reader.ReadAll()
 	var res importResult
 	if wooIdx != nil {
+		res.Source = "woocommerce"
 		converted := make([][]string, 0, len(rows))
 		for _, row := range rows {
 			if out, ok := wooRow(wooIdx, row); ok {
