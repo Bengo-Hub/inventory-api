@@ -136,7 +136,7 @@ BOI Enterprises also reported margins moving on old sales after a purchase at a 
 ### Pay suppliers on receipt (2026-12-02)
 Shops often pay the supplier in cash or by M-PESA when the goods arrive, then had to find the bill in treasury and pay it again by hand. A receipt can now record that payment, and treasury pays the bill it raises for the receipt.
 
-- Setting (inventory settings bag, off by default), saved with `PUT /inventory/settings`:
+- Setting (inventory settings bag), saved with `PUT /inventory/settings`. Since 13 December 2026 it is on by default for every tenant whose plan has `receipt_auto_settle`. A tenant can turn it off and a saved `false` is kept; a plan without the feature never settles, whatever is saved. Saving it on still needs the feature (`ReceiptAutoSettleSaved`), and the settlement accounts endpoint reports it on only when the plan allows it:
   ```json
   "receipt_settlement": {"auto_settle_on_receipt": true, "default_account_id": "<treasury bank account id>", "default_method": "cash"}
   ```
@@ -196,4 +196,4 @@ Shops often pay the supplier in cash or by M-PESA when the goods arrive, then ha
 - Pay on receipt:
   - The ent code for `goods_receipts.metadata` was written by hand to match the generator. Run `go generate ./internal/ent` once and check it gives no diff.
   - Treasury's bills page does not show `settle_error` yet; it is in the bill's metadata.
-  - The inventory settings page has no card for `receipt_settlement` yet (default account and method are set through the API or by turning it on from the receipt dialog).
+  - Done: the inventory settings page has a "Pay suppliers on receipt" card (switch, default account and method), and it shows the switch on by default.

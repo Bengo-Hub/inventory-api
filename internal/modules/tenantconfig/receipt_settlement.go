@@ -13,7 +13,7 @@ import (
 //
 //	"receipt_settlement": {"auto_settle_on_receipt": true, "default_account_id": "<treasury bank account id>", "default_method": "cash"}
 //
-// Off by default. When on, the goods receipt dialog offers "Settle now" (ticked by default) and the
+// On by default for plans with receipt_auto_settle; a tenant can turn it off. When on, the goods receipt dialog offers "Settle now" (ticked by default) and the
 // receipt's goods_receipt.posted event carries the payment, which treasury records against the
 // bill through its normal bill payment path. The account is a treasury bank_accounts id; treasury
 // owns the account and checks it when paying.
@@ -39,9 +39,11 @@ var ReceiptSettlementNeedsReference = map[string]bool{
 	"mpesa_manual": true, "bank_transfer": true, "bank": true, "cheque": true,
 }
 
-// ReceiptSettlementFor reads the tenant's setting; everything is off or empty when unset.
+// ReceiptSettlementFor reads the tenant's setting. Pay-on-receipt is on unless the tenant turned
+// it off (owner, 13 December 2026); it still only works on a plan with receipt_auto_settle, which
+// the handlers check. The account and method are empty when unset.
 func ReceiptSettlementFor(cfg *ent.TenantInventoryConfig) ReceiptSettlement {
-	var out ReceiptSettlement
+	out := ReceiptSettlement{AutoSettleOnReceipt: true}
 	if cfg == nil || cfg.Settings == nil {
 		return out
 	}
@@ -49,10 +51,23 @@ func ReceiptSettlementFor(cfg *ent.TenantInventoryConfig) ReceiptSettlement {
 	if !ok {
 		return out
 	}
-	out.AutoSettleOnReceipt, _ = rs["auto_settle_on_receipt"].(bool)
+	if on, set := rs["auto_settle_on_receipt"].(bool); set {
+		out.AutoSettleOnReceipt = on
+	}
 	out.DefaultAccountID, _ = rs["default_account_id"].(string)
 	out.DefaultMethod, _ = rs["default_method"].(string)
 	return out
+}
+
+// ReceiptAutoSettleSaved reports whether the tenant saved pay-on-receipt as on, ignoring the
+// default. Saving it on is what the plan gate checks.
+func ReceiptAutoSettleSaved(cfg *ent.TenantInventoryConfig) bool {
+	if cfg == nil || cfg.Settings == nil {
+		return false
+	}
+	rs, _ := cfg.Settings[ReceiptSettlementKey].(map[string]any)
+	on, _ := rs["auto_settle_on_receipt"].(bool)
+	return on
 }
 
 func validateReceiptSettlement(s map[string]any) error {

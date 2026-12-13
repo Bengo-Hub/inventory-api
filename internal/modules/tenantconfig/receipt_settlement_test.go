@@ -7,8 +7,16 @@ import (
 )
 
 func TestReceiptSettlementFor(t *testing.T) {
-	if got := ReceiptSettlementFor(nil); got.AutoSettleOnReceipt {
-		t.Fatalf("off by default")
+	if got := ReceiptSettlementFor(nil); !got.AutoSettleOnReceipt {
+		t.Fatalf("on by default")
+	}
+	unset := &ent.TenantInventoryConfig{Settings: map[string]any{ReceiptSettlementKey: map[string]any{"default_method": "cash"}}}
+	if got := ReceiptSettlementFor(unset); !got.AutoSettleOnReceipt || got.DefaultMethod != "cash" {
+		t.Fatalf("unset flag not on: %+v", got)
+	}
+	off := &ent.TenantInventoryConfig{Settings: map[string]any{ReceiptSettlementKey: map[string]any{"auto_settle_on_receipt": false}}}
+	if got := ReceiptSettlementFor(off); got.AutoSettleOnReceipt {
+		t.Fatalf("a tenant's off was not kept")
 	}
 	cfg := &ent.TenantInventoryConfig{Settings: map[string]any{ReceiptSettlementKey: map[string]any{
 		"auto_settle_on_receipt": true, "default_account_id": "4f1c1d7e-8d1a-4c55-9a51-2f0b6f0a1b2c", "default_method": "cash",

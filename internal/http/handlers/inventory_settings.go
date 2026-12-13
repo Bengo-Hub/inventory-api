@@ -296,7 +296,7 @@ func lockedBagChange(settings map[string]any, cfg *ent.TenantInventoryConfig, fe
 	}
 	if raw, ok := settings[tenantconfig.ReceiptSettlementKey].(map[string]any); ok {
 		on, _ := raw["auto_settle_on_receipt"].(bool)
-		if on && !tenantconfig.ReceiptSettlementFor(cfg).AutoSettleOnReceipt && !featureEnabled("receipt_auto_settle") {
+		if on && !tenantconfig.ReceiptAutoSettleSaved(cfg) && !featureEnabled("receipt_auto_settle") {
 			return "receipt_auto_settle"
 		}
 	}

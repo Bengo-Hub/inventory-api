@@ -284,7 +284,7 @@ func (h *InventoryExtrasHandler) ListSettlementAccounts(w http.ResponseWriter, r
 	setting := tenantconfig.ReceiptSettlementFor(tenantconfig.Get(r.Context(), h.orm, tenantID))
 	resp := map[string]any{
 		"data":                   []treasury.SettlementAccount{},
-		"auto_settle_on_receipt": setting.AutoSettleOnReceipt,
+		"auto_settle_on_receipt": setting.AutoSettleOnReceipt && receiptAutoSettleAllowed(r),
 		"default_account_id":     setting.DefaultAccountID,
 		"default_method":         setting.DefaultMethod,
 	}
