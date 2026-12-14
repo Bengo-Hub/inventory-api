@@ -12,7 +12,6 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 
 	invent "github.com/bengobox/inventory-service/internal/ent"
-	entapprovalaction "github.com/bengobox/inventory-service/internal/ent/approvalaction"
 	entinvuser "github.com/bengobox/inventory-service/internal/ent/inventoryuser"
 	entitem "github.com/bengobox/inventory-service/internal/ent/item"
 	entpodoc "github.com/bengobox/inventory-service/internal/ent/purchaseorder"
@@ -139,8 +138,10 @@ func (h *InventoryExtrasHandler) GeneratePurchaseOrderPDF(w http.ResponseWriter,
 	// actually passed an approval (per the approval rules/steps) — naming the final approver — so
 	// documents that never required approval don't show an empty "Approved By" slot.
 	doc.PreparedBy = h.resolveUserLabel(ctx, tenantID, po.CreatedBy, "")
-	if appr, _ := h.approvals().Latest(ctx, tenantID, po.ID); appr != nil && string(appr.Status) == "approved" {
-		doc.ApprovedBy = h.latestApproverLabel(ctx, tenantID, appr.ID)
+	// The PDF also prints the approver's signature (the copy kept at approval); CSV and Excel
+	// carry the name only.
+	if appr, _ := h.approvals().Latest(ctx, tenantID, po.ID); appr != nil {
+		doc.ApprovedBy, doc.ApprovedBySignature = h.approverFor(ctx, tenantID, appr, format == "pdf")
 	}
 
 	var fileBytes []byte
@@ -157,20 +158,6 @@ func (h *InventoryExtrasHandler) GeneratePurchaseOrderPDF(w http.ResponseWriter,
 		return
 	}
 	writeDocFile(w, po.PoNumber, format, fileBytes)
-}
-
-// latestApproverLabel names the FINAL approver of an approval request — the human whose
-// signature belongs on the "Approved By" line of a generated document. Empty when the request
-// carries no approved action (so a document that never went through approval doesn't show an
-// empty slot). Shared by every document endpoint that surfaces an approver.
-func (h *InventoryExtrasHandler) latestApproverLabel(ctx context.Context, tenantID, approvalRequestID uuid.UUID) string {
-	act, err := h.orm.ApprovalAction.Query().
-		Where(entapprovalaction.RequestID(approvalRequestID), entapprovalaction.StatusEQ(entapprovalaction.StatusApproved)).
-		Order(invent.Desc(entapprovalaction.FieldSequence)).First(ctx)
-	if err != nil {
-		return ""
-	}
-	return h.resolveUserLabel(ctx, tenantID, act.ActedBy, act.ApproverRole)
 }
 
 // resolveUserLabel maps an auth-service user id to a human label for the signature lines:

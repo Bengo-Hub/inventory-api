@@ -35,6 +35,8 @@ type PurchaseReturnDoc struct {
 	Notes      []string
 	PreparedBy string
 	ApprovedBy string
+	// ApprovedBySignature is the approver's signature PNG (PDF only); nil prints the line blank.
+	ApprovedBySignature []byte
 
 	// Service switches the document to a service / repair order: goods handed to a repair
 	// provider that remain ours and are expected back. No supplier credit is claimed, so the
@@ -155,6 +157,7 @@ func purchaseReturnSimpleDoc(doc *PurchaseReturnDoc) simpleDoc {
 		LeftSigName:   doc.PreparedBy,
 		RightSigLabel: approvedLabel,
 		RightSigName:  doc.ApprovedBy,
+		RightSigImage: doc.ApprovedBySignature,
 		Disclaimer: "This debit note claims credit for goods returned to the supplier named above by " +
 			ifEmpty(doc.Branding.CompanyName, "the issuer") + ".",
 		ErrLabel: "purchase return",

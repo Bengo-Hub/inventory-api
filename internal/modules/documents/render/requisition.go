@@ -34,6 +34,8 @@ type RequisitionDoc struct {
 	Notes      []string
 	PreparedBy string
 	ApprovedBy string
+	// ApprovedBySignature is the approver's signature PNG (PDF only); nil prints the line blank.
+	ApprovedBySignature []byte
 }
 
 // RequisitionDocLine is a single requested line. ApprovedQty stays blank until the requisition
@@ -143,6 +145,7 @@ func requisitionSimpleDoc(doc *RequisitionDoc) simpleDoc {
 		LeftSigName:   ifEmpty(doc.PreparedBy, doc.RequesterName),
 		RightSigLabel: approvedLabel,
 		RightSigName:  doc.ApprovedBy,
+		RightSigImage: doc.ApprovedBySignature,
 		Disclaimer: "Estimated prices are indicative only and do not commit " +
 			ifEmpty(doc.Branding.CompanyName, "the issuer") + " to a purchase.",
 		ErrLabel: "requisition",

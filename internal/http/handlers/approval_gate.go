@@ -172,6 +172,12 @@ func (h *InventoryExtrasHandler) runGatedAction(w http.ResponseWriter, r *http.R
 	}
 	if approved != nil {
 		h.publishApprovalExecuted(r.Context(), approved)
+	} else if directApprovalModules[module] {
+		// No matrix rule: the person pressing the button is the approver, so their signature is
+		// recorded with the approval (a matrix approval recorded it on its step instead).
+		if uid, ok := actingUserID(r); ok {
+			recordDirectApproval(r.Context(), h.auditSvc, h.signatures, tenantID, uid, module, objectID)
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

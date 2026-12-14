@@ -29,6 +29,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/approvals"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 	"github.com/bengobox/inventory-service/internal/modules/rbac"
+	"github.com/bengobox/inventory-service/internal/modules/signatures"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
 )
 
@@ -48,7 +49,13 @@ type StockCountHandler struct {
 	auditSvc    *audit.Service
 	approvalSvc *approvals.Service
 	docSvc      *documents.Service
+	// signatures prints the approver's saved signature (from auth-api) on the variance report.
+	signatures *signatures.Service
 }
+
+// SetSignatures wires the auth-api signature reader. Optional: without it the report prints a
+// blank signature line.
+func (h *StockCountHandler) SetSignatures(s *signatures.Service) { h.signatures = s }
 
 // NewStockCountHandler constructs a stock-count handler.
 func NewStockCountHandler(log *zap.Logger, orm *ent.Client, stockSvc *stock.Service, rbacSvc *rbac.Service, auditSvc *audit.Service) *StockCountHandler {
@@ -716,6 +723,11 @@ func (h *StockCountHandler) Approve(w http.ResponseWriter, r *http.Request) {
 			Amount:      &amt,
 			After:       map[string]any{"posted_lines": posted, "total_variance": totalVar},
 		})
+	}
+	if approvedReq == nil {
+		// No matrix rule: the approver signs directly; keep a fixed copy of their signature for
+		// the variance report (a matrix approval kept it on its step).
+		recordDirectApproval(ctx, h.auditSvc, h.signatures, tenantID, approver, "stock_count", countID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"count": countDTO(updated), "posted_lines": posted, "total_variance": totalVar})
 }

@@ -45,6 +45,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/rbac"
 	"github.com/bengobox/inventory-service/internal/modules/recipes"
 	"github.com/bengobox/inventory-service/internal/modules/reports"
+	"github.com/bengobox/inventory-service/internal/modules/signatures"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
 	"github.com/bengobox/inventory-service/internal/modules/tenant"
 	"github.com/bengobox/inventory-service/internal/modules/tenantconfig"
@@ -329,6 +330,12 @@ func New(ctx context.Context) (*App, error) {
 	transferHandler := handlers.NewTransferHandler(log, transferSvc, rbacService, approvals.NewService(ormClient))
 	inventoryExtrasHandler := handlers.NewInventoryExtrasHandler(log, ormClient, rbacService)
 	inventoryExtrasHandler.SetMedia(mediaStore)
+	// Approver signatures: auth-api owns each user's saved signature; an approval keeps a fixed
+	// copy in this service's private object storage and documents print it.
+	approvalSignatures := signatures.New(
+		authclient.NewSignatureClient(cfg.Auth.ServiceURL, cfg.Auth.APIKey, nil), mediaStore, log)
+	inventoryExtrasHandler.SetSignatures(approvalSignatures)
+	stockCountHandler.SetSignatures(approvalSignatures)
 	// A goods receipt that moves an ingredient's standard cost recosts the recipes using it.
 	inventoryExtrasHandler.SetRecipeRecoster(recipeSvc)
 	// Approving a stock_transfer request ships the transfer (the approval executor needs it).

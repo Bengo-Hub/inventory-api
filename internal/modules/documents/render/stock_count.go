@@ -32,6 +32,8 @@ type StockCountDoc struct {
 	CountedBy     string
 	ApprovedBy    string
 	ApprovedAt    string
+	// ApprovedBySignature is the approver's signature PNG (PDF only); nil prints the line blank.
+	ApprovedBySignature []byte
 
 	Items []StockCountDocLine
 
@@ -144,6 +146,7 @@ func stockCountSimpleDoc(doc *StockCountDoc) simpleDoc {
 		LeftSigName:   doc.CountedBy,
 		RightSigLabel: approvedLabel,
 		RightSigName:  doc.ApprovedBy,
+		RightSigImage: doc.ApprovedBySignature,
 		Disclaimer:    disclaimer,
 		ErrLabel:      "stock count",
 	}

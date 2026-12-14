@@ -133,6 +133,23 @@ FROM approval_requests WHERE status = 'pending'
 GROUP BY tenant_id, module, object_id HAVING count(*) > 1;
 ```
 
+## Approver signatures
+
+Every user has one saved signature, and auth-api owns it. I never keep a signature in the inventory database or on local disk.
+
+When someone approves, I take a fixed copy of the signature they hold at that moment and keep it in this service's private object storage, under the tenant's signatures area (`inventory/<tenant>/signatures/approvals/<user>/<sha256>.png`). The key is the PNG's SHA-256, so approvals signed with the same signature share one object and a stored copy never changes. The approval keeps signing with that exact signature even if the user later replaces or deletes theirs. Where the record goes:
+
+- A matrix step: the step already records the approver (`acted_by`). The copy's key and auth-api's signature version go on the request's `payload` under `approver_signatures`, keyed by step sequence (`{"1": {"user_id", "version", "key", "signed_at"}}`). The gate leaves this key out when it compares a resubmission with the request, and no executor reads it. The request DTO shows `signature_version` and `signed` on each step.
+- A direct approval (no matrix rule matched, so there is no request): an `audit_logs` row with action `approval.signed`, `approver_user_id` set and `after_json` holding `signature_version` and `signature_key`. This covers a requisition approved directly, a purchase return, an asset transfer approval, an asset disposal or maintenance completion, and a stock count without a rule.
+
+The purchase order, requisition, purchase return and stock count variance report PDFs print the approver's signature on the Approved By line from that copy. An approval without a copy (made before this, or while object storage or auth-api was unavailable) falls back to the approver's current signature. CSV and Excel exports carry the name only. Requisitions and purchase returns approved directly now also name their approver, read from the `approval.signed` row.
+
+Nothing here blocks an approval or a document. A user without a saved signature approves unsigned and the line prints blank. I wait at most a few seconds for auth-api (the auth client itself retries three times with backoff); a slow answer, a storage error or an unreadable PNG all leave the line blank. Without object storage configured (local development) I record the version only and documents print the current signature.
+
+The app asks for the signature in the approve dialog when the user has none and saves it to their account through auth-api, so the next approval uses it. When auth-api reports a change (`auth.user.signature_updated`) I drop its cached lookup; the subscription is a queue group like every auth subscription here, so on more than one pod the others catch up when their 5 minute lookup cache expires. That only matters for the fallback, because approvals keep their own copy.
+
+Asset transfer approval now records the signed-in user as `approved_by`. A body `approved_by` is only honoured when there is no session user.
+
 ## Permanent delete (platform owners only)
 
 Two endpoints replace deleting rows by hand in SQL. Both require the signed `is_platform_owner` claim; a tenant admin or the superuser role gets 403, and the tenant slug is never consulted. Each runs in one transaction and writes an `audit_logs` row with a `before_json` snapshot of what was removed.

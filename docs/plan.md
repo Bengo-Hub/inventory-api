@@ -114,3 +114,4 @@ Source: [cash control and commerce backlog](https://github.com/Bengo-Hub/codever
   - clears `woo_image_urls` and keeps the failures in `woo_image_urls_failed`.
 - [x] C21 follow-up: inventory-ui 85b4955 adds a "Copy pictures" button on the catalog import result when the file was a WooCommerce export. Completion is reported through the bulk-job notice.
 - [ ] C14: Stock issue tagged with `project_id` for contract deliveries.
+- [x] Approver signatures (2026-12-14, shared signature plan phase 3): approvals keep a fixed copy of the approver's auth-api signature in private object storage and the purchase order, requisition, purchase return and stock count PDFs print it. See `docs/procurement-approvals.md`. The inventory-ui approve dialogs ask for the signature once when the user has none.

@@ -495,6 +495,10 @@ func (h *InventoryExtrasHandler) transitionRequisition(w http.ResponseWriter, r 
 	// On approval, auto-raise purchase order(s) from the requisition lines (inventory,
 	// external and service) so an approved request flows straight into procurement.
 	if status == entreq.StatusApproved {
+		// Direct approval (no matrix): record who approved, with a fixed copy of their signature.
+		if uid, ok := actingUserID(r); ok {
+			recordDirectApproval(r.Context(), h.auditSvc, h.signatures, tenantID, uid, "requisition", updated.ID)
+		}
 		h.autoCreatePOsFromRequisition(r.Context(), tenantID, updated)
 		if fresh, ferr := h.orm.Requisition.Get(r.Context(), updated.ID); ferr == nil {
 			updated = fresh

@@ -154,6 +154,11 @@ func (h *StockCountHandler) GenerateStockCountPDF(w http.ResponseWriter, r *http
 	if count.ApprovedAt != nil {
 		doc.ApprovedAt = count.ApprovedAt.Format("02 January 2006")
 	}
+	if format == "pdf" && count.ApprovedBy != nil && *count.ApprovedBy != uuid.Nil {
+		// The approver's signature as kept at approval; older approvals print their current one.
+		key := h.countSignatureKey(ctx, tenantID, countID, *count.ApprovedBy)
+		doc.ApprovedBySignature = h.signatures.ForDocument(ctx, tenantID, count.ApprovedBy, key)
+	}
 
 	var fileBytes []byte
 	switch format {

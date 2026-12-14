@@ -377,13 +377,22 @@ func (h *InventoryExtrasHandler) ApproveAssetTransfer(w http.ResponseWriter, r *
 	}
 	_ = json.NewDecoder(r.Body).Decode(&b)
 	upd := h.orm.AssetTransfer.UpdateOneID(rec.ID).SetStatus(enttrf.StatusApproved)
-	if b.ApprovedBy != nil {
+	// The approver is the signed-in user; approved_by in the body is only honoured when there is
+	// no session user (older callers).
+	approver, signedIn := actingUserID(r)
+	switch {
+	case signedIn:
+		upd = upd.SetApprovedBy(approver)
+	case b.ApprovedBy != nil:
 		upd = upd.SetApprovedBy(*b.ApprovedBy)
 	}
 	updated, err := upd.Save(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "UPDATE_FAILED", "Failed to approve transfer")
 		return
+	}
+	if signedIn {
+		recordDirectApproval(r.Context(), h.auditSvc, h.signatures, tenantID, approver, "asset_transfer", rec.ID)
 	}
 	h.publishOutbox(r.Context(), tenantID, "asset", rec.AssetID, "inventory.asset.transfer_approved", map[string]any{"asset_id": rec.AssetID, "transfer_id": rec.ID})
 	writeJSON(w, http.StatusOK, updated)

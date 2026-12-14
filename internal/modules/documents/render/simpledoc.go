@@ -12,6 +12,7 @@ package render
 import (
 	"bytes"
 	"fmt"
+	"strings"
 )
 
 type simpleDoc struct {
@@ -49,6 +50,9 @@ type simpleDoc struct {
 	LeftSigName   string
 	RightSigLabel string
 	RightSigName  string
+	// RightSigImage is a signature PNG drawn above the right-hand line (the approver's). nil
+	// leaves the line blank.
+	RightSigImage []byte
 
 	// Disclaimer is the footnote line above the tenant contact/provider footer.
 	Disclaimer string
@@ -93,6 +97,9 @@ func renderSimpleDoc(d simpleDoc, logo []byte, logoType string) ([]byte, error) 
 	pdf.SetAutoPageBreak(false, 0)
 	y = p.ensurePage(y, 24.0)
 	y = p.drawSigPair(y+10.0, d.LeftSigLabel, d.LeftSigName, d.RightSigLabel, d.RightSigName)
+	if strings.TrimSpace(d.RightSigLabel) != "" {
+		p.drawSigImage(rightX-sigLineW, y, sigLineW, d.RightSigImage)
+	}
 	p.drawDocFooter(d.Branding, y+6.0, d.Disclaimer)
 
 	var buf bytes.Buffer

@@ -77,4 +77,7 @@ type PurchaseOrderDoc struct {
 	Notes      []string
 	PreparedBy string
 	ApprovedBy string
+	// ApprovedBySignature is the approver's signature PNG drawn above the Approved By line (PDF
+	// only). nil prints the line blank.
+	ApprovedBySignature []byte
 }

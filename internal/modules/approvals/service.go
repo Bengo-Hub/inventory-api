@@ -522,8 +522,18 @@ func sameSubmission(req *ent.ApprovalRequest, amount float64, payload map[string
 }
 
 // asJSON reads a payload the way it comes back from the database, so a map built from typed
-// values compares equal to the stored copy.
+// values compares equal to the stored copy. The approvers' signature records are left out: they
+// are written after submission and are not part of what was submitted.
 func asJSON(p map[string]any) any {
+	if _, ok := p[SignaturesPayloadKey]; ok {
+		trimmed := make(map[string]any, len(p))
+		for k, v := range p {
+			if k != SignaturesPayloadKey {
+				trimmed[k] = v
+			}
+		}
+		p = trimmed
+	}
 	if len(p) == 0 {
 		return nil
 	}

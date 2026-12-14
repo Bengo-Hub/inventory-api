@@ -147,9 +147,10 @@ func (h *InventoryExtrasHandler) GeneratePurchaseReturnPDF(w http.ResponseWriter
 	if pr.ReturnAmountDue > 0.0049 {
 		doc.AmountDue = formatMoney(pr.ReturnAmountDue)
 	}
-	if appr, _ := h.approvals().Latest(ctx, tenantID, pr.ID); appr != nil && string(appr.Status) == "approved" {
-		doc.ApprovedBy = h.latestApproverLabel(ctx, tenantID, appr.ID)
-	}
+	// A return is approved once it is marked paid (approvePurchaseReturnCore). The PDF prints the
+	// approver's signature as kept at approval.
+	doc.ApprovedBy, doc.ApprovedBySignature = h.documentApprover(ctx, tenantID, "purchase_return", pr.ID,
+		pr.PaymentStatus == entpr.PaymentStatusPaid, format == "pdf")
 
 	var fileBytes []byte
 	var err error

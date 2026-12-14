@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	entitem "github.com/bengobox/inventory-service/internal/ent/item"
+	entreq "github.com/bengobox/inventory-service/internal/ent/requisition"
 	entreqline "github.com/bengobox/inventory-service/internal/ent/requisitionline"
 	entwarehouse "github.com/bengobox/inventory-service/internal/ent/warehouse"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
@@ -104,9 +105,9 @@ func (h *InventoryExtrasHandler) GenerateRequisitionPDF(w http.ResponseWriter, r
 	doc.PreparedBy = doc.RequesterName
 	// Approved By is captured only when the requisition actually passed approval, so a draft
 	// never shows an empty approver slot.
-	if appr, _ := h.approvals().Latest(ctx, tenantID, rq.ID); appr != nil && string(appr.Status) == "approved" {
-		doc.ApprovedBy = h.latestApproverLabel(ctx, tenantID, appr.ID)
-	}
+	// The PDF prints the approver's signature as kept at approval.
+	doc.ApprovedBy, doc.ApprovedBySignature = h.documentApprover(ctx, tenantID, "requisition", rq.ID,
+		rq.Status == entreq.StatusApproved, format == "pdf")
 
 	var fileBytes []byte
 	var err error

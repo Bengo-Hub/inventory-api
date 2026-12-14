@@ -6,6 +6,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Added (2026-12-14 - Approver signatures)
+- Approving keeps a fixed copy of the approver's saved signature (owned by auth-api) in private object storage and records its key and version on the approval: on the request payload (`approver_signatures`) for matrix steps, on an `approval.signed` audit row for direct approvals. No signature bytes in the database or on disk.
+- Purchase order, requisition, purchase return and stock count variance report PDFs print the approver's signature on the Approved By line; older approvals fall back to the current signature. A missing signature never blocks an approval or a document.
+- Approval request steps show `signature_version` and `signed`. Directly approved requisitions and purchase returns now name their approver on the PDF.
+- Consumes `auth.user.signature_updated`. auth-client v0.21.0.
+- Asset transfer approval records the signed-in user as `approved_by`.
+
 ### Changed (2026-10-30 - End-of-Life retention, purge dates and outlet scope)
 - `EOL_RETENTION_DAYS` now defaults to 30 (was 7). Items without stock or document history are hard-deleted 30 days after being marked End-of-Life unless restored; items with history stay hidden and are never deleted, so their records stay intact.
 - The End of Life listing (`GET /inventory/items?status=eol`) returns `eol_purge_at` (when the purge deletes the item) or `eol_kept_reason` (why it is kept, for example "has stock adjustments") on every row. The UI shows them in a "Deletes in" column.

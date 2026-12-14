@@ -60,6 +60,10 @@ type approvalActionDTO struct {
 	ActedBy      *uuid.UUID `json:"acted_by,omitempty"`
 	ActedAt      *time.Time `json:"acted_at,omitempty"`
 	Comment      string     `json:"comment,omitempty"`
+	// SignatureVersion is the auth-api version of the signature the approver signed with; Signed
+	// says a fixed copy of it is kept for documents. Both empty when they approved unsigned.
+	SignatureVersion string `json:"signature_version,omitempty"`
+	Signed           bool   `json:"signed,omitempty"`
 }
 
 type approvalRequestDTO struct {
@@ -115,8 +119,12 @@ func approvalRequestToDTO(req *ent.ApprovalRequest) approvalRequestDTO {
 	}
 	actions := append([]*ent.ApprovalAction(nil), req.Edges.Actions...)
 	sort.Slice(actions, func(i, j int) bool { return actions[i].Sequence < actions[j].Sequence })
+	sigs := approvals.ApproverSignatures(req)
 	for _, a := range actions {
 		ad := approvalActionToDTO(a)
+		if sig, ok := sigs[a.Sequence]; ok {
+			ad.SignatureVersion, ad.Signed = sig.Version, sig.Key != ""
+		}
 		dto.Actions = append(dto.Actions, ad)
 		if a.Sequence == req.CurrentSequence && req.Status == areq.StatusPending {
 			cs := ad
@@ -574,6 +582,11 @@ func (h *InventoryExtrasHandler) applyApprovalDecision(w http.ResponseWriter, r 
 			writeError(w, http.StatusInternalServerError, "ACT_FAILED", "Failed to record decision")
 		}
 		return nil, false
+	}
+	// Keep a fixed copy of the approver's saved signature on the step they just approved, before
+	// anything renders a document from it. No signature: approved unsigned, never blocked.
+	if decision == approvals.DecisionApprove {
+		h.stampApproverSignature(r.Context(), tenantID, updated.ID, userID)
 	}
 	h.syncDocFromApproval(r, updated)
 	// Carry out the approved action the moment sign-off completes (post the adjustment, ship the

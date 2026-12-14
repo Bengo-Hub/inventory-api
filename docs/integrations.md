@@ -40,6 +40,9 @@ This document provides detailed integration information for all external service
 - `auth.tenant.synced` - Sync tenant metadata
 - `auth.outlet.created` - Create outlet reference
 - `auth.outlet.updated` - Update outlet metadata
+- `auth.user.signature_updated` - A user saved, replaced or deleted their signature: I drop the cached lookup in the auth-client `SignatureClient`
+
+**Saved signatures**: approvals read the approver's signature from auth-api (`GET /api/v1/s2s/users/{id}/signature`, `INTERNAL_SERVICE_KEY`) through auth-client v0.21.0 and keep a fixed copy in inventory's private object storage. Details in `docs/procurement-approvals.md`, "Approver signatures".
 
 ### Ordering-Backend
 

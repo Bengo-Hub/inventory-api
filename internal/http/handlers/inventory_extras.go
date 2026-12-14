@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/rbac"
 	"github.com/bengobox/inventory-service/internal/modules/recipes"
 	"github.com/bengobox/inventory-service/internal/modules/reports"
+	"github.com/bengobox/inventory-service/internal/modules/signatures"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
 	"github.com/bengobox/inventory-service/internal/modules/vendorbalances"
 )
@@ -57,6 +58,9 @@ type InventoryExtrasHandler struct {
 	// settleTreasury lists the accounts a supplier can be paid from on receipt and reads the
 	// receipt's bill state. Nil serves an empty account list and no bill.
 	settleTreasury settlementTreasury
+	// signatures reads approvers' saved signatures from auth-api (approval records, PDFs). Nil
+	// records no version and prints blank signature lines.
+	signatures *signatures.Service
 }
 
 // recipeRecoster is recipes.Service's background cascade (see RecostAfterCommit).

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sharedcache "github.com/Bengo-Hub/cache"
+	authclient "github.com/Bengo-Hub/shared-auth-client"
 	sharedevents "github.com/Bengo-Hub/shared-events"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
@@ -88,6 +89,9 @@ func (c *AuthEventsConsumer) Start(ctx context.Context, nc *nats.Conn) error {
 		{"auth.tenant.updated", "inv-auth-tenant-updated", c.handleTenantChanged},
 		{"auth.tenant.created", "inv-auth-tenant-created", c.handleTenantChanged},
 		{"auth.user.deleted", "inv-auth-user-deleted", c.handleUserDeleted},
+		// Saved signature replaced or deleted: drop the cached lookup so a document that falls
+		// back to the current signature (an approval without a fixed copy) shows the new one.
+		{authclient.EventUserSignatureUpdated, "inv-auth-user-signature-updated", c.handleSignatureUpdated},
 	}
 
 	for _, s := range subs {
