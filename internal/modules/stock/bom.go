@@ -77,6 +77,7 @@ func eventShortfall(deduct, onHandBefore float64) float64 {
 func expenseBearingReason(r stockadjustment.Reason) bool {
 	switch r {
 	case stockadjustment.ReasonInternalConsumption,
+		stockadjustment.ReasonProjectIssue, // materials delivered to a project: charged to that project
 		stockadjustment.ReasonDamaged,
 		stockadjustment.ReasonExpired,
 		stockadjustment.ReasonShrinkage:

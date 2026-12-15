@@ -169,6 +169,8 @@ func (h *InventoryExtrasHandler) registerRequisitionRoutes(r chi.Router, perm fu
 	r.With(featGate, perm(change)).Post("/inventory/requisitions/{reqID}/approve", h.ApproveRequisition)
 	r.With(featGate, perm(change)).Post("/inventory/requisitions/{reqID}/reject", h.RejectRequisition)
 	r.With(featGate, perm(add)).Post("/inventory/requisitions/{reqID}/convert-to-po", h.ConvertRequisitionToPO)
+	// Issue an approved inventory requisition from stock (to its project, when it names one).
+	r.With(featGate, perm(change)).Post("/inventory/requisitions/{reqID}/issue", h.IssueRequisition)
 }
 
 // ListRequisitions handles GET /inventory/requisitions.

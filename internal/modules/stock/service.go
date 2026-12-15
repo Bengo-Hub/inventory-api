@@ -195,13 +195,16 @@ func NewService(client *ent.Client, log *zap.Logger) *Service {
 
 // AdjustStockRequest represents a stock adjustment request.
 type AdjustStockRequest struct {
-	SKU         string    `json:"sku"`
-	Adjustment  float64   `json:"adjustment"`
-	Reason      string    `json:"reason"`
-	Reference   string    `json:"reference,omitempty"`
-	Notes       string    `json:"notes,omitempty"`
-	AdjustedBy  uuid.UUID `json:"adjusted_by"`
-	WarehouseID uuid.UUID `json:"warehouse_id,omitempty"`
+	SKU        string  `json:"sku"`
+	Adjustment float64 `json:"adjustment"`
+	Reason     string  `json:"reason"`
+	// ProjectID is the projects-service project a project_issue sends stock to (contract
+	// deliveries, C14). Required for that reason; treasury charges the cost to the project.
+	ProjectID   *uuid.UUID `json:"project_id,omitempty"`
+	Reference   string     `json:"reference,omitempty"`
+	Notes       string     `json:"notes,omitempty"`
+	AdjustedBy  uuid.UUID  `json:"adjusted_by"`
+	WarehouseID uuid.UUID  `json:"warehouse_id,omitempty"`
 	// OutletID is the operating outlet (from the X-Outlet-ID request context). When WarehouseID is
 	// omitted the adjustment defaults to this outlet's own warehouse, not the tenant default — set
 	// by the handler, not trusted from the request body.
@@ -301,6 +304,15 @@ func (s *Service) AdjustStock(ctx context.Context, tenantID uuid.UUID, req Adjus
 	adjustedAt, err := ResolveAdjustmentDate(req.AdjustmentDate, time.Now())
 	if err != nil {
 		return nil, err
+	}
+	// A project issue takes stock out for one project's delivery; the project carries the cost.
+	if req.Reason == string(stockadjustment.ReasonProjectIssue) {
+		if req.ProjectID == nil || *req.ProjectID == uuid.Nil {
+			return nil, fmt.Errorf("stock: a project_issue needs project_id")
+		}
+		if req.Adjustment >= 0 {
+			return nil, fmt.Errorf("stock: a project_issue takes stock out, so the adjustment must be negative")
+		}
 	}
 	whID, err := s.resolveWarehouseIDForOutlet(ctx, tenantID, req.WarehouseID, req.OutletID)
 	if err != nil {
@@ -580,7 +592,7 @@ func (s *Service) AdjustStock(ctx context.Context, tenantID uuid.UUID, req Adjus
 			if qtyChange < 0 {
 				direction = "decrease"
 			}
-			s.writeOutboxEvent(ctx, tx, tenantID, adj.ID, "inventory", "stock.adjusted", map[string]any{
+			payload := map[string]any{
 				"tenant_id":     tenantID.String(),
 				"adjustment_id": adj.ID.String(),
 				"item_id":       itm.ID.String(),
@@ -595,7 +607,11 @@ func (s *Service) AdjustStock(ctx context.Context, tenantID uuid.UUID, req Adjus
 				"reference":     req.Reference,
 				"notes":         req.Notes,
 				"adjusted_at":   adjustedAt.UTC().Format(time.RFC3339), // the effective date: treasury books it on this day
-			})
+			}
+			if req.ProjectID != nil && *req.ProjectID != uuid.Nil {
+				payload["project_id"] = req.ProjectID.String() // treasury charges the cost to this project
+			}
+			s.writeOutboxEvent(ctx, tx, tenantID, adj.ID, "inventory", "stock.adjusted", payload)
 		}
 	}
 
