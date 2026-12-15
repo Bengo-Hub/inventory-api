@@ -162,6 +162,8 @@ func (h *InventoryExtrasHandler) GenerateGoodsReceiptPDF(w http.ResponseWriter, 
 		doc.TotalReceivedValue = formatMoney(total)
 	}
 	doc.PreparedBy = h.resolveUserLabel(ctx, tenantID, g.ReceivedBy, "")
+	// Only a receipt that went through the approval matrix has an approver.
+	doc.ApprovedBy, doc.ApprovedBySignature = h.documentApprover(ctx, tenantID, "goods_receipt", g.ID, false, format == "pdf")
 
 	var fileBytes []byte
 	var err error

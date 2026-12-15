@@ -44,6 +44,8 @@ type GoodsReceiptDoc struct {
 	Notes      []string
 	PreparedBy string
 	ApprovedBy string
+	// ApprovedBySignature is the approver's signature PNG (PDF only), nil for a blank line.
+	ApprovedBySignature []byte
 }
 
 // GoodsReceiptDocLine is a single received line. Unit, when set, is appended to the muted
@@ -152,6 +154,7 @@ func goodsReceiptSimpleDoc(doc *GoodsReceiptDoc) simpleDoc {
 		LeftSigName:   doc.PreparedBy,
 		RightSigLabel: approvedLabel,
 		RightSigName:  doc.ApprovedBy,
+		RightSigImage: doc.ApprovedBySignature,
 		Disclaimer: "This goods received note records the physical receipt and inspection of the goods listed above by " +
 			ifEmpty(doc.Branding.CompanyName, "the issuer") + ".",
 		ErrLabel: "goods receipt",

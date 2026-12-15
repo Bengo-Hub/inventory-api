@@ -6,6 +6,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed (2026-12-15 - Approver signatures)
+- A document never shows a signature its approver did not use: an approval made without a saved signature is recorded as unsigned, an unreadable copy prints blank, and an approval whose copy could not be stored prints only while the signature is unchanged.
+- A signature saved in the approve dialog is seen by the approval that follows it (the cached lookup is dropped first).
+- The goods receipt PDF names its approver and prints their signature. The stock adjustment note does too when every adjustment under the reference was approved by the same person; otherwise the line stays blank to sign by hand.
+- A tenant purge deletes the tenant's signature copies from object storage before its rows.
+
 ### Added (2026-12-14 - Approver signatures)
 - Approving keeps a fixed copy of the approver's saved signature (owned by auth-api) in private object storage and records its key and version on the approval: on the request payload (`approver_signatures`) for matrix steps, on an `approval.signed` audit row for direct approvals. No signature bytes in the database or on disk.
 - Purchase order, requisition, purchase return and stock count variance report PDFs print the approver's signature on the Approved By line; older approvals fall back to the current signature. A missing signature never blocks an approval or a document.

@@ -29,6 +29,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/modifiers"
 	"github.com/bengobox/inventory-service/internal/modules/rbac"
 	"github.com/bengobox/inventory-service/internal/modules/recipes"
+	"github.com/bengobox/inventory-service/internal/modules/signatures"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
 	"github.com/bengobox/inventory-service/internal/modules/tickets"
 	"github.com/bengobox/inventory-service/internal/modules/units"
@@ -156,6 +157,7 @@ type InventoryHandler struct {
 	authMW       *authclient.AuthMiddleware
 	auditSvc     *audit.Service
 	approvalSvc  *approvals.Service
+	signatures   *signatures.Service
 	bulkJobsSvc  *bulkjobs.Service
 	orm          *ent.Client
 	pinSecret    []byte // terminal/PIN JWT secret; feature-gated GETs accept PIN sessions too
@@ -174,6 +176,9 @@ func (h *InventoryHandler) SetAuditService(a *audit.Service) { h.auditSvc = a }
 
 // SetApprovalService wires the amount-tiered approval workflow for large adjustments.
 func (h *InventoryHandler) SetApprovalService(a *approvals.Service) { h.approvalSvc = a }
+
+// SetSignatures wires the approval signatures printed on the stock adjustment note.
+func (h *InventoryHandler) SetSignatures(s *signatures.Service) { h.signatures = s }
 
 // NewInventoryHandler creates a new inventory handler.
 func NewInventoryHandler(log *zap.Logger, itemsSvc ItemsServicer, stockSvc StockServicer, recipeSvc RecipesServicer, unitSvc UnitsServicer) *InventoryHandler {

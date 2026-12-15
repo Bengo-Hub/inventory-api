@@ -23,6 +23,8 @@ type StockAdjustmentDoc struct {
 
 	Notes      []string
 	ApprovedBy string
+	// ApprovedBySignature is the approver's signature PNG (PDF only), nil for a blank line.
+	ApprovedBySignature []byte
 }
 
 // StockAdjustmentDocLine is a single adjusted item: the balance before, the signed change, and
@@ -98,6 +100,7 @@ func stockAdjustmentSimpleDoc(doc *StockAdjustmentDoc) simpleDoc {
 		LeftSigName:   doc.AdjustedBy,
 		RightSigLabel: "Approved By",
 		RightSigName:  doc.ApprovedBy,
+		RightSigImage: doc.ApprovedBySignature,
 		Disclaimer: "This note records manual inventory corrections made by " +
 			ifEmpty(doc.Branding.CompanyName, "the issuer") + " and carries no monetary value.",
 		ErrLabel: "stock adjustment",

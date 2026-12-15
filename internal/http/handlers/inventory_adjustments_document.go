@@ -9,10 +9,13 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/inventory-service/internal/ent"
+	entapprovalaction "github.com/bengobox/inventory-service/internal/ent/approvalaction"
+	entreq "github.com/bengobox/inventory-service/internal/ent/approvalrequest"
 	entinvuser "github.com/bengobox/inventory-service/internal/ent/inventoryuser"
 	entitem "github.com/bengobox/inventory-service/internal/ent/item"
 	entadj "github.com/bengobox/inventory-service/internal/ent/stockadjustment"
 	entwarehouse "github.com/bengobox/inventory-service/internal/ent/warehouse"
+	"github.com/bengobox/inventory-service/internal/modules/approvals"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 )
 
@@ -152,6 +155,7 @@ func (h *InventoryHandler) GenerateStockAdjustmentDocument(w http.ResponseWriter
 		Items:         items,
 		Notes:         batchNotes,
 	}
+	doc.ApprovedBy, doc.ApprovedBySignature = h.adjustmentApprover(ctx, tenantID, reference, format == "pdf")
 
 	var fileBytes []byte
 	switch format {
@@ -167,6 +171,61 @@ func (h *InventoryHandler) GenerateStockAdjustmentDocument(w http.ResponseWriter
 		return
 	}
 	writeDocFile(w, reference, format, fileBytes)
+}
+
+// adjustmentApprover names who approved the adjustments under a reference and, for a PDF, the
+// signature to print. Each gated adjustment has its own approval request, and a typed reference
+// can cover several adjustments, so an approver is named only when every row of the reference was
+// approved and by the same person. Anything else leaves the line blank to sign by hand.
+func (h *InventoryHandler) adjustmentApprover(ctx context.Context, tenantID uuid.UUID, reference string, withImage bool) (string, []byte) {
+	reqs, err := h.orm.ApprovalRequest.Query().
+		Where(
+			entreq.TenantID(tenantID),
+			entreq.ModuleIn(entreq.Module("stock_adjustment"), entreq.Module("stock_writeoff")),
+			entreq.ObjectReference(reference),
+			entreq.StatusEQ(entreq.StatusApproved),
+		).
+		Order(ent.Desc(entreq.FieldCreatedAt)).
+		All(ctx)
+	if err != nil || len(reqs) == 0 {
+		return "", nil
+	}
+	rows, err := h.orm.StockAdjustment.Query().
+		Where(entadj.TenantID(tenantID), entadj.ReferenceEQ(reference)).
+		Count(ctx)
+	if err != nil || rows != len(reqs) {
+		return "", nil
+	}
+	ids := make([]uuid.UUID, 0, len(reqs))
+	for _, req := range reqs {
+		ids = append(ids, req.ID)
+	}
+	acts, err := h.orm.ApprovalAction.Query().
+		Where(entapprovalaction.RequestIDIn(ids...), entapprovalaction.StatusEQ(entapprovalaction.StatusApproved)).
+		Order(ent.Asc(entapprovalaction.FieldSequence)).
+		All(ctx)
+	if err != nil {
+		return "", nil
+	}
+	final := make(map[uuid.UUID]*ent.ApprovalAction, len(reqs)) // the last approved step of each request
+	for _, act := range acts {
+		final[act.RequestID] = act
+	}
+	newest := final[reqs[0].ID]
+	if newest == nil || newest.ActedBy == nil {
+		return "", nil
+	}
+	approver := *newest.ActedBy
+	for _, id := range ids {
+		if act := final[id]; act == nil || act.ActedBy == nil || *act.ActedBy != approver {
+			return "", nil
+		}
+	}
+	label := h.adjusterLabel(ctx, tenantID, approver)
+	if !withImage {
+		return label, nil
+	}
+	return label, h.signatures.ForDocument(ctx, tenantID, &approver, approvals.ApproverSignatures(reqs[0])[newest.Sequence].Copy())
 }
 
 // adjusterLabel resolves the acting user's display name, falling back to empty (rather than a

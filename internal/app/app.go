@@ -334,6 +334,7 @@ func New(ctx context.Context) (*App, error) {
 	// copy in this service's private object storage and documents print it.
 	approvalSignatures := signatures.New(
 		authclient.NewSignatureClient(cfg.Auth.ServiceURL, cfg.Auth.APIKey, nil), mediaStore, log)
+	inventoryHandler.SetSignatures(approvalSignatures)
 	inventoryExtrasHandler.SetSignatures(approvalSignatures)
 	stockCountHandler.SetSignatures(approvalSignatures)
 	// A goods receipt that moves an ingredient's standard cost recosts the recipes using it.
@@ -447,7 +448,10 @@ func New(ctx context.Context) (*App, error) {
 	// Tenant purge consumer — on platform-owner-confirmed dormancy purge (tenant.purge),
 	// IRREVERSIBLY deletes ALL of the tenant's inventory data. Uses the raw *sql.DB for
 	// FK-order-independent, transactional deletes.
-	tenantPurgeConsumer := consumers.NewTenantPurgeConsumer(log, sqlDB)
+	tenantPurgeConsumer := consumers.NewTenantPurgeConsumer(log, sqlDB).
+		BeforePurge(func(ctx context.Context, tenantID uuid.UUID) {
+			approvalSignatures.PurgeTenant(ctx, sqlDB, tenantID)
+		})
 
 	// Initialize auth-service JWT validator
 	var authMiddleware *authclient.AuthMiddleware

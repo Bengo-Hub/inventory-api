@@ -17,6 +17,8 @@ type stubSource struct {
 	err     error
 	delay   time.Duration
 	tenant  string
+
+	invalidated int
 }
 
 func (s *stubSource) UserSignatureInTenant(_ context.Context, tenantID, _ string) ([]byte, string, error) {
@@ -27,11 +29,25 @@ func (s *stubSource) UserSignatureInTenant(_ context.Context, tenantID, _ string
 	return s.png, s.version, s.err
 }
 
+func (s *stubSource) Invalidate(string) { s.invalidated++ }
+
 // memStore is an in-memory stand-in for object storage.
 type memStore struct {
 	remote bool
 	putErr error
 	objs   map[string][]byte
+
+	deletes, delFailures int
+}
+
+func (m *memStore) Owned(key string) bool { return strings.HasPrefix(key, "inventory/") }
+func (m *memStore) Delete(_ context.Context, key string) error {
+	m.deletes++
+	if m.deletes <= m.delFailures {
+		return errors.New("r2")
+	}
+	delete(m.objs, key)
+	return nil
 }
 
 func (m *memStore) Remote() bool { return m.remote }
@@ -62,7 +78,7 @@ func TestNilServiceAnswersNoSignature(t *testing.T) {
 		t.Fatalf("nil service captured %+v", got)
 	}
 	u := uuid.New()
-	if got := s.ForDocument(context.Background(), uuid.New(), &u, "k"); got != nil {
+	if got := s.ForDocument(context.Background(), uuid.New(), &u, Copy{Key: "k"}); got != nil {
 		t.Fatalf("nil service returned an image")
 	}
 }
@@ -82,10 +98,18 @@ func TestCaptureStoresFixedCopy(t *testing.T) {
 	if src.tenant != tenant.String() {
 		t.Fatalf("tenant passed as %q", src.tenant)
 	}
+	if src.invalidated != 1 {
+		t.Fatal("a signature saved just before approving would be missed")
+	}
 	// The user replaces their signature: the document still prints the copy taken at approval.
 	src.png, src.version = []byte("new-signature"), "v8"
-	if got := string(s.ForDocument(context.Background(), tenant, &user, c.Key)); got != "png-bytes" {
+	if got := string(s.ForDocument(context.Background(), tenant, &user, c)); got != "png-bytes" {
 		t.Fatalf("document printed %q, want the fixed copy", got)
+	}
+	// The copy cannot be read: blank, never the newer signature.
+	st.objs = nil
+	if got := s.ForDocument(context.Background(), tenant, &user, c); got != nil {
+		t.Fatalf("document printed %q for an unreadable copy", got)
 	}
 }
 
@@ -101,9 +125,17 @@ func TestCaptureWithoutRemoteStorageKeepsVersionOnly(t *testing.T) {
 }
 
 func TestNoSignatureApprovesUnsigned(t *testing.T) {
-	s := New(&stubSource{}, &memStore{remote: true}, nil)
-	if c := s.Capture(context.Background(), uuid.New(), uuid.New()); c != (Copy{}) {
+	src := &stubSource{}
+	s := New(src, &memStore{remote: true}, nil)
+	tenant, user := uuid.New(), uuid.New()
+	c := s.Capture(context.Background(), tenant, user)
+	if c != (Copy{Unsigned: true}) {
 		t.Fatalf("capture = %+v", c)
+	}
+	// A signature saved after the approval never appears on it.
+	src.png, src.version = []byte("later"), "v1"
+	if got := s.ForDocument(context.Background(), tenant, &user, c); got != nil {
+		t.Fatalf("an unsigned approval printed %q", got)
 	}
 	s = New(&stubSource{err: errors.New("auth-api down")}, &memStore{remote: true}, nil)
 	if c := s.Capture(context.Background(), uuid.New(), uuid.New()); c != (Copy{}) {
@@ -114,10 +146,17 @@ func TestNoSignatureApprovesUnsigned(t *testing.T) {
 func TestDocumentFallsBackToCurrent(t *testing.T) {
 	s := New(&stubSource{png: []byte("current"), version: "v2"}, &memStore{remote: true}, nil)
 	u := uuid.New()
-	if got := string(s.ForDocument(context.Background(), uuid.New(), &u, "")); got != "current" {
+	if got := string(s.ForDocument(context.Background(), uuid.New(), &u, Copy{})); got != "current" {
 		t.Fatalf("got %q", got)
 	}
-	if got := s.ForDocument(context.Background(), uuid.New(), nil, "missing-key"); got != nil {
+	// The copy could not be stored: prints only while the signature is the one they signed with.
+	if got := string(s.ForDocument(context.Background(), uuid.New(), &u, Copy{Version: "v2"})); got != "current" {
+		t.Fatalf("same version: got %q", got)
+	}
+	if got := s.ForDocument(context.Background(), uuid.New(), &u, Copy{Version: "v1"}); got != nil {
+		t.Fatalf("a replaced signature printed on an older approval")
+	}
+	if got := s.ForDocument(context.Background(), uuid.New(), nil, Copy{}); got != nil {
 		t.Fatalf("no approver and no copy should print blank")
 	}
 }

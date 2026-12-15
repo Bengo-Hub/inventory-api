@@ -4,9 +4,9 @@
 // signature they hold at that moment and keep it in inventory's own private object storage
 // (tenant-owned key, media type signatures), so the approval keeps the exact signature it was
 // signed with even if the user later replaces or deletes theirs. The approval record carries the
-// copy's key and the auth-api version; never the bytes. A document prints the fixed copy, and only
-// an approval without one (made before this, or while object storage or auth-api was unavailable)
-// falls back to the user's current signature.
+// copy's key and the auth-api version; never the bytes. A document prints the fixed copy. An
+// approval with nothing recorded (made before this, or while auth-api was unavailable) falls back
+// to the user's current signature; one made by someone without a signature stays blank.
 //
 // Nothing here ever blocks an approval or a document: no signature, a slow auth-api or a storage
 // failure all answer "nothing", and the document prints a blank line.
@@ -28,6 +28,7 @@ import (
 // so tests can stub it.
 type Source interface {
 	UserSignatureInTenant(ctx context.Context, tenantID, userID string) ([]byte, string, error)
+	Invalidate(userID string)
 }
 
 // Store is the slice of objectstore.Store used here.
@@ -36,6 +37,8 @@ type Store interface {
 	Key(owner objectstore.Owner, mediaType string, parts ...string) (string, error)
 	Put(ctx context.Context, key string, data []byte, contentType string) error
 	Get(ctx context.Context, ref string) ([]byte, string, error)
+	Owned(ref string) bool
+	Delete(ctx context.Context, ref string) error
 }
 
 // Wait limits. The auth client retries on its own (3 attempts with backoff); a lookup still
@@ -47,10 +50,13 @@ const (
 )
 
 // Copy is the fixed signature taken at approval. Key is empty when no copy could be stored (the
-// version is still worth recording).
+// version is still worth recording). Unsigned means auth-api confirmed the approver had no saved
+// signature, so one they save later never appears on this approval. The zero Copy means nothing is
+// known: an older approval, or auth-api did not answer.
 type Copy struct {
-	Key     string
-	Version string
+	Key      string
+	Version  string
+	Unsigned bool
 }
 
 // Service is safe for concurrent use. A nil *Service is valid and answers "no signature".
@@ -70,8 +76,9 @@ func New(src Source, store Store, log *zap.Logger) *Service {
 }
 
 type result struct {
-	png     []byte
-	version string
+	png      []byte
+	version  string
+	answered bool // auth-api replied, even if only to say there is no signature
 }
 
 // lookup asks auth-api, waiting at most wait. Any failure or timeout answers the zero result.
@@ -92,7 +99,7 @@ func (s *Service) lookup(ctx context.Context, tenantID, userID uuid.UUID, wait t
 			done <- result{}
 			return
 		}
-		done <- result{png: png, version: version}
+		done <- result{png: png, version: version, answered: true}
 	}()
 	t := time.NewTimer(wait)
 	defer t.Stop()
@@ -110,11 +117,19 @@ func (s *Service) lookup(ctx context.Context, tenantID, userID uuid.UUID, wait t
 // Capture takes the fixed copy of the approver's signature for an approval. The copy is stored
 // under a content-addressed key (the PNG's SHA-256) in the tenant's private signatures area, so
 // approvals signed with the same signature share one object and a stored copy never changes. A
-// user without a signature answers the zero Copy: the approval goes ahead unsigned.
+// user without a signature answers an Unsigned copy: the approval goes ahead unsigned. The cached
+// answer is dropped first, so a signature saved in the approve dialog a moment ago is seen.
 func (s *Service) Capture(ctx context.Context, tenantID, userID uuid.UUID) Copy {
-	r := s.lookup(ctx, tenantID, userID, captureWait)
-	if len(r.png) == 0 || r.version == "" {
+	if s == nil || s.src == nil || userID == uuid.Nil {
 		return Copy{}
+	}
+	s.src.Invalidate(userID.String())
+	r := s.lookup(ctx, tenantID, userID, captureWait)
+	if !r.answered {
+		return Copy{}
+	}
+	if len(r.png) == 0 || r.version == "" {
+		return Copy{Unsigned: true}
 	}
 	out := Copy{Version: r.version}
 	// Object storage only: Put would fall back to the local media volume, and signature bytes never
@@ -132,7 +147,7 @@ func (s *Service) Capture(ctx context.Context, tenantID, userID uuid.UUID) Copy 
 	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeWait)
 	defer cancel()
 	if err := s.store.Put(pctx, key, r.png, "image/png"); err != nil {
-		s.log.Warn("storing the approval's signature copy failed; the document will use the current signature",
+		s.log.Warn("storing the approval's signature copy failed; the document prints it only while the signature is unchanged",
 			zap.String("user_id", userID.String()), zap.Error(err))
 		return out
 	}
@@ -164,17 +179,23 @@ func (s *Service) Current(ctx context.Context, tenantID, userID uuid.UUID) []byt
 }
 
 // ForDocument is the signature a document prints for an approver: the approval's fixed copy when
-// one was stored, otherwise (older approvals) the approver's current signature. nil prints a blank
-// line.
-func (s *Service) ForDocument(ctx context.Context, tenantID uuid.UUID, approver *uuid.UUID, key string) []byte {
-	if s == nil {
+// one was stored. With only a version (the copy could not be stored) it is the approver's current
+// signature while that is still the version they signed with, and with nothing recorded (older
+// approvals) their current signature. An unsigned approval or an unreadable copy answers nil, a
+// blank line, rather than a signature the approver did not use.
+func (s *Service) ForDocument(ctx context.Context, tenantID uuid.UUID, approver *uuid.UUID, c Copy) []byte {
+	if s == nil || c.Unsigned {
 		return nil
 	}
-	if b := s.Fixed(ctx, key); len(b) > 0 {
-		return b
+	if c.Key != "" {
+		return s.Fixed(ctx, c.Key)
 	}
 	if approver == nil {
 		return nil
 	}
-	return s.Current(ctx, tenantID, *approver)
+	r := s.lookup(ctx, tenantID, *approver, documentWait)
+	if c.Version != "" && c.Version != r.version {
+		return nil
+	}
+	return r.png
 }

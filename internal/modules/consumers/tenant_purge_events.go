@@ -116,6 +116,15 @@ var tenantScopedTables = []string{
 type TenantPurgeConsumer struct {
 	log *zap.Logger
 	db  *sql.DB
+	// before deletes the tenant's stored files while the rows still name them (BeforePurge).
+	before func(ctx context.Context, tenantID uuid.UUID)
+}
+
+// BeforePurge sets what runs on a confirmed purge before any row is deleted. It must be safe to
+// run again and bounds its own retries: it cannot stop the purge.
+func (c *TenantPurgeConsumer) BeforePurge(fn func(ctx context.Context, tenantID uuid.UUID)) *TenantPurgeConsumer {
+	c.before = fn
+	return c
 }
 
 // NewTenantPurgeConsumer creates the consumer. db is the same *sql.DB backing the ent
@@ -225,6 +234,9 @@ func (c *TenantPurgeConsumer) handleMessage(msg *nats.Msg) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
+	if c.before != nil {
+		c.before(ctx, tenantID)
+	}
 	total, err := c.purgeTenant(ctx, tenantID)
 	if err != nil {
 		// Transient DB error — Nak so JetStream redelivers (bounded by MaxDeliver). The

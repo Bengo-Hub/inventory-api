@@ -26,9 +26,9 @@ import (
 //     "approval.signed" carries the approver, the key and the version.
 //
 // Documents with an Approved By line (purchase order, requisition, purchase return, stock count
-// variance report) print the fixed copy; an approval without one (older approvals) falls back to
-// the approver's current signature. A missing signature, a slow auth-api or a storage failure
-// never blocks the approval or the document: the line is printed blank.
+// variance report) print the fixed copy; an approval with nothing recorded (older approvals) falls
+// back to the approver's current signature, and one recorded as unsigned stays blank. A missing
+// signature, a slow auth-api or a storage failure never blocks the approval or the document.
 
 // signedApprovalAction is the audit action of a direct approval's signature record.
 const signedApprovalAction = "approval.signed"
@@ -48,10 +48,7 @@ func (h *InventoryExtrasHandler) stampApproverSignature(ctx context.Context, ten
 		return
 	}
 	c := h.signatures.Capture(ctx, tenantID, userID)
-	if c.Version == "" {
-		return // no saved signature: approved unsigned, the document prints a blank line
-	}
-	if err := svc.RecordApproverSignature(ctx, tenantID, requestID, act.Sequence, userID, c.Version, c.Key); err != nil {
+	if err := svc.RecordApproverSignature(ctx, tenantID, requestID, act.Sequence, userID, c); err != nil {
 		h.log.Warn("recording the approver's signature failed",
 			zap.String("request_id", requestID.String()), zap.Error(err))
 	}
@@ -65,11 +62,15 @@ func recordDirectApproval(ctx context.Context, a *audit.Service, sigs *signature
 		return
 	}
 	after := map[string]any{"approver_user_id": approver.String()}
-	if c := sigs.Capture(ctx, tenantID, approver); c.Version != "" {
+	c := sigs.Capture(ctx, tenantID, approver)
+	if c.Version != "" {
 		after["signature_version"] = c.Version
-		if c.Key != "" {
-			after["signature_key"] = c.Key
-		}
+	}
+	if c.Key != "" {
+		after["signature_key"] = c.Key
+	}
+	if c.Unsigned {
+		after["signature_unsigned"] = true
 	}
 	who := approver
 	a.Record(ctx, audit.Entry{
@@ -83,9 +84,18 @@ func recordDirectApproval(ctx context.Context, a *audit.Service, sigs *signature
 	})
 }
 
-// directApprovalSignatureKey is the fixed signature copy of the latest direct approval of an
-// entity by approver, "" when none was stored.
-func directApprovalSignatureKey(ctx context.Context, orm *ent.Client, tenantID uuid.UUID, entityType string, entityID, approver uuid.UUID) string {
+// auditSignature reads the signature recorded on an "approval.signed" audit entry.
+func auditSignature(after map[string]any) signatures.Copy {
+	var c signatures.Copy
+	c.Version, _ = after["signature_version"].(string)
+	c.Key, _ = after["signature_key"].(string)
+	c.Unsigned, _ = after["signature_unsigned"].(bool)
+	return c
+}
+
+// directApprovalSignature is the signature recorded on the latest direct approval of an entity by
+// approver, the zero Copy when there is no record.
+func directApprovalSignature(ctx context.Context, orm *ent.Client, tenantID uuid.UUID, entityType string, entityID, approver uuid.UUID) signatures.Copy {
 	row, err := orm.AuditLog.Query().
 		Where(
 			entauditlog.TenantID(tenantID),
@@ -97,10 +107,9 @@ func directApprovalSignatureKey(ctx context.Context, orm *ent.Client, tenantID u
 		Order(ent.Desc(entauditlog.FieldCreatedAt)).
 		First(ctx)
 	if err != nil {
-		return ""
+		return signatures.Copy{}
 	}
-	key, _ := row.AfterJSON["signature_key"].(string)
-	return key
+	return auditSignature(row.AfterJSON)
 }
 
 // directApproverFor is approverFor for a document approved without the matrix: the approver and
@@ -123,8 +132,7 @@ func (h *InventoryExtrasHandler) directApproverFor(ctx context.Context, tenantID
 	if !withImage {
 		return label, nil
 	}
-	key, _ := row.AfterJSON["signature_key"].(string)
-	return label, h.signatures.ForDocument(ctx, tenantID, row.ApproverUserID, key)
+	return label, h.signatures.ForDocument(ctx, tenantID, row.ApproverUserID, auditSignature(row.AfterJSON))
 }
 
 // documentApprover names the approver of a document and, for a PDF, the signature to print: the
@@ -139,24 +147,24 @@ func (h *InventoryExtrasHandler) documentApprover(ctx context.Context, tenantID 
 	return h.directApproverFor(ctx, tenantID, module, objectID, withImage)
 }
 
-// countSignatureKey is the fixed signature copy of a stock count's approver: from the approved
+// countSignature is the signature recorded for a stock count's approver: from the approved
 // stock_count request when the matrix approved it, else from the direct approval's audit entry.
-func (h *StockCountHandler) countSignatureKey(ctx context.Context, tenantID, countID, approver uuid.UUID) string {
+func (h *StockCountHandler) countSignature(ctx context.Context, tenantID, countID, approver uuid.UUID) signatures.Copy {
 	if h.approvalSvc != nil {
 		if req, _ := h.approvalSvc.LatestFor(ctx, tenantID, "stock_count", countID); req != nil && string(req.Status) == "approved" {
 			best := -1
-			key := ""
+			var c signatures.Copy
 			for seq, sig := range approvals.ApproverSignatures(req) {
-				if sig.UserID == approver.String() && sig.Key != "" && seq > best {
-					best, key = seq, sig.Key
+				if sig.UserID == approver.String() && seq > best {
+					best, c = seq, sig.Copy()
 				}
 			}
-			if key != "" {
-				return key
+			if best >= 0 {
+				return c
 			}
 		}
 	}
-	return directApprovalSignatureKey(ctx, h.orm, tenantID, "stock_count", countID, approver)
+	return directApprovalSignature(ctx, h.orm, tenantID, "stock_count", countID, approver)
 }
 
 // directApprovalModules are the gated actions that are an approval in their own right, so pressing
@@ -180,8 +188,7 @@ func (h *InventoryExtrasHandler) finalApproverStep(ctx context.Context, approval
 }
 
 // approverFor returns the approved request's final approver label and, for a PDF (withImage), the
-// signature to print: the fixed copy taken at approval, or the approver's current signature for
-// an approval without one. Only an approved request names an approver.
+// signature to print (signatures.ForDocument). Only an approved request names an approver.
 func (h *InventoryExtrasHandler) approverFor(ctx context.Context, tenantID uuid.UUID, req *ent.ApprovalRequest, withImage bool) (string, []byte) {
 	if req == nil || string(req.Status) != "approved" {
 		return "", nil
@@ -194,6 +201,5 @@ func (h *InventoryExtrasHandler) approverFor(ctx context.Context, tenantID uuid.
 	if !withImage {
 		return label, nil
 	}
-	key := approvals.ApproverSignatures(req)[act.Sequence].Key
-	return label, h.signatures.ForDocument(ctx, tenantID, act.ActedBy, key)
+	return label, h.signatures.ForDocument(ctx, tenantID, act.ActedBy, approvals.ApproverSignatures(req)[act.Sequence].Copy())
 }
