@@ -46,7 +46,7 @@ func RequireOutletUseCase(client *ent.Client, log *zap.Logger, allowed ...string
 			}
 
 			// Service accounts (S2S) and HQ / platform owners bypass use-case gating.
-			if claims.IsService || claims.IsPlatformOwner || claims.CanAccessAllOutlets() {
+			if claims.TrustedService() || claims.IsPlatformOwner || claims.CanAccessAllOutlets() {
 				next.ServeHTTP(w, r)
 				return
 			}

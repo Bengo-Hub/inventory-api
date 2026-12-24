@@ -23,7 +23,7 @@ func RequireOwnTenant(next http.Handler) http.Handler {
 		// a match below), and TenantV2, which runs before auth here, had taken the tenant from the
 		// X-Tenant-ID header, so such a token could act in any organisation (audit 2026-12-02).
 		// Only platform owners and service accounts may arrive without a tenant.
-		if ok && !claims.IsPlatformOwner && !claims.IsService && claims.TenantID == "" && claims.GetTenantSlug() == "" {
+		if ok && !claims.IsPlatformOwner && !claims.TrustedService() && claims.TenantID == "" && claims.GetTenantSlug() == "" {
 			log.Printf("tenant_missing path=%s url_tenant=%q", r.URL.Path, chi.URLParam(r, "tenant"))
 			http.Error(w, `{"error":"tenant_missing","message":"this session is not linked to an organisation"}`, http.StatusForbidden)
 			return

@@ -25,7 +25,7 @@ func EnforceOutletAssignment(client *ent.Client, log *zap.Logger) func(http.Hand
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, ok := authclient.ClaimsFromContext(r.Context())
-			if !ok || claims == nil || claims.IsService || CanAccessAllOutletsFor(claims) {
+			if !ok || claims == nil || claims.TrustedService() || CanAccessAllOutletsFor(claims) {
 				next.ServeHTTP(w, r)
 				return
 			}

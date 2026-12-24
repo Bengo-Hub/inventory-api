@@ -60,6 +60,9 @@ func TestOutletContextRules(t *testing.T) {
 		// pos-api reads each outlet's on_hand with its service key and X-Outlet-ID.
 		{"service call is scoped to the outlet it names", &authclient.Claims{IsService: true}, other, other, false},
 		{"service call without a header is tenant-wide", &authclient.Claims{IsService: true}, "", "", false},
+		// A tenant's own App key bound to one outlet (The Nook's site after the merge) is held to
+		// it like a user, never tenant-wide like an internal service (2026-12-24).
+		{"outlet-bound tenant App key is held to its outlet", &authclient.Claims{IsService: true, IsTenantApp: true, OutletID: home}, "", home, true},
 		{"anonymous catalogue read uses the storefront header", nil, other, other, false},
 	}
 	for _, tc := range cases {

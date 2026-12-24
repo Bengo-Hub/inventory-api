@@ -150,6 +150,11 @@ from its `pos-shred-` key, so BOI's 005924 shows as voided.
 **Auth**: S2S via `X-API-Key: {INTERNAL_SERVICE_KEY}` header  
 **Env vars (pos-api)**: `INVENTORY_SERVICE_URL=https://inventoryapi.codevertexafrica.com`, `INTERNAL_SERVICE_KEY`
 
+Only an internal service or a platform key skips RBAC and outlet limits (`claims.TrustedService()`,
+auth-client v0.22.1). A tenant's own App key is a service caller too, but it is checked like a user and
+held to its outlet, and the auth middleware (`WithService("inventory")`) refuses it without an
+`inventory:` scope. Before 24 December 2026 any App key skipped them.
+
 ### Logistics Service
 
 **Integration Type**: REST API + Events (NATS)

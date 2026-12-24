@@ -473,7 +473,8 @@ func New(ctx context.Context) (*App, error) {
 
 	if cfg.Auth.EnableAPIKeyAuth {
 		apiKeyValidator := authclient.NewAPIKeyValidator(cfg.Auth.ServiceURL, nil)
-		authMiddleware = authclient.NewAuthMiddlewareWithAPIKey(validator, apiKeyValidator)
+		// A tenant's App key needs an inventory scope; platform keys and user tokens are unaffected.
+		authMiddleware = authclient.NewAuthMiddlewareWithAPIKey(validator, apiKeyValidator).WithService("inventory")
 	} else {
 		authMiddleware = authclient.NewAuthMiddleware(validator)
 	}

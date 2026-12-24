@@ -37,6 +37,24 @@ func TestRequirePermission_ServiceCallerBypasses(t *testing.T) {
 	}
 }
 
+// 24 December 2026: a tenant's own App key is a service caller too (IsService), and the bypass
+// above gave The Nook's site key every inventory permission. Only an internal service passes now.
+func TestRequirePermission_TenantAppKeyHasNoBypass(t *testing.T) {
+	called := false
+	handler := RequirePermission(nil, zap.NewNop(), "inventory.consumption.add")(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }),
+	)
+	req := httptest.NewRequest(http.MethodPost, "/v1/urban-loft/inventory/consumption/reverse", nil)
+	claims := &authclient.Claims{TenantID: "5bce71cd-a29f-484f-adc7-3566aed6d14f", IsService: true, IsTenantApp: true, ServiceName: "tenant", Roles: []string{"service"}}
+	claims.Subject = "nook-site-client"
+	req = req.WithContext(authclient.ContextWithClaims(req.Context(), claims))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if called || rec.Code != http.StatusForbidden {
+		t.Fatalf("tenant App key reached the handler: called=%v status=%d", called, rec.Code)
+	}
+}
+
 // TestRequirePermission_PlatformOwnerBypasses confirms the pre-existing platform-owner bypass
 // still works after the fix (Subject IS set for a real platform-owner user, unlike a service call).
 func TestRequirePermission_PlatformOwnerBypasses(t *testing.T) {

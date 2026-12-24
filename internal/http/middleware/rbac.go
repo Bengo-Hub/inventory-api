@@ -4,8 +4,8 @@ package middleware
 import (
 	"net/http"
 
-	authclient "github.com/Bengo-Hub/shared-auth-client"
 	httpware "github.com/Bengo-Hub/httpware"
+	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/inventory-service/internal/modules/rbac"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -34,7 +34,9 @@ func RequirePermission(svc *rbac.Service, log *zap.Logger, permissionCode string
 			// silently breaking e.g. pos-api's ReverseConsumption call on Delete Sale/reversal
 			// — inventory was never actually restored, only the caller never surfaced it loudly
 			// since saledelete/reversals treat it as a failed step, not a crash.
-			if claims.IsService {
+			// TrustedService, not IsService: a tenant's own App key is a service caller too, and
+			// passing it here gave The Nook's site key every inventory permission (2026-12-24).
+			if claims.TrustedService() {
 				next.ServeHTTP(w, r)
 				return
 			}
