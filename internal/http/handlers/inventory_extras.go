@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/signatures"
 	"github.com/bengobox/inventory-service/internal/modules/stock"
 	"github.com/bengobox/inventory-service/internal/modules/vendorbalances"
+	"github.com/bengobox/inventory-service/internal/modules/yearrecap"
 )
 
 // InventoryExtrasHandler handles stock, lots, suppliers, purchase-orders, bundles, activity, and report endpoints.
@@ -61,6 +62,8 @@ type InventoryExtrasHandler struct {
 	// signatures reads approvers' saved signatures from auth-api (approval records, PDFs). Nil
 	// records no version and prints blank signature lines.
 	signatures *signatures.Service
+	// recap serves the Year in Review routes when set (recap.go).
+	recap *yearrecap.Service
 }
 
 // recipeRecoster is recipes.Service's background cascade (see RecostAfterCommit).
@@ -303,4 +306,7 @@ func (h *InventoryExtrasHandler) RegisterRoutes(r chi.Router) {
 
 	// Pharmacy drug-class resolution + interaction-check (S2S, called by pos-api)
 	h.registerPharmacyInteractionRoutes(r)
+
+	// Year in Review (business, outlet, the caller's own year), when wired
+	h.registerRecapRoutes(r)
 }

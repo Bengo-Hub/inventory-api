@@ -308,6 +308,57 @@ index through the Ent and Atlas versioned migration workflow.
   never a reason to block a till or a stock receipt, and the next create after the overshoot is
   refused.
 
+## Year in Review (2026-12-24)
+
+The stock year of the business, of one outlet, and of each staff member, in the shared
+`httpware/recap` shape that the shared-ui-lib recap components render. Every route lives under
+`/api/v1/{tenant}`, is signed in (SSO or terminal PIN) and sits behind the `year_recap` plan
+feature, which every plan carries. A missing `year` means the year in season (the launcher's
+year), else the current one.
+
+| Endpoint | Who | Returns |
+|----------|-----|---------|
+| `GET /api/v1/{tenant}/inventory/recap?year=&scope=business\|outlet&outlet_id=` | `inventory.consumptions.view` | units moved, fastest movers, busiest month, weekday and hour, packs opened (and how many the till opened on its own), deliveries received, value received, top supplier, biggest delivery day, transfers received, stock counts approved, write-offs, growth on the same days last year |
+| `GET /api/v1/{tenant}/inventory/recap/launcher` | any signed-in user | the recap the home banner promotes now, or null outside the season: the business's (the pinned outlet's for branch staff) with the permission above, the caller's own year without it. The recap's `scope` says which, so the business figures never reach someone without the permission |
+| `GET /api/v1/{tenant}/inventory/recap/me?year=` | any signed-in user | their approved stock counts, hands-on adjustments, deliveries received and units received, or null when staff recaps are off |
+| `POST /api/v1/{tenant}/inventory/recap/refresh` | the permission above, none for `scope: staff` | JSON body `{"year", "scope": "business\|outlet\|staff", "outlet_id"}` (a field the body leaves out is read from the query string). 202 `{"status":"computing"}`, or 429 with `Retry-After` and `retry_after_seconds` inside the cooldown |
+
+- A year opens on `provisional_from` (1 December) as "so far" and becomes final when it ends. Past
+  years stay open. A closed year answers null.
+- Branch staff pinned to an outlet get their outlet's recap even when they ask for the business,
+  the same rule as the stock reports. An outlet covers the warehouses it owns, never the shared
+  ones with no outlet, so a central store is not counted at every outlet.
+- Units moved and the fastest movers read consumptions with the Fast-Moving report's reasons
+  (`items.UsageReasons`: sales, production issues, conference meals), so the two never disagree.
+  Like that report, a reversal does not take units back off the figure.
+- Packs opened come from `stock_breakdowns`; a reference starting `auto:` is a pack the sale path
+  opened (auto break-bulk). Receipts count posted goods receipts by `received_date`; value is the
+  accepted quantity at the line's cost, in the order currency with the most value, and the top
+  supplier is ranked in that currency. Write-offs are damaged and expired adjustments. A transfer
+  counts once received, at an outlet when either end is one of its warehouses.
+- Every figure is inventory's own data. Sales money belongs to pos-api, so no card shows revenue;
+  the only money card is the cost of stock received.
+- A person's adjustments count distinct references, so one bulk adjustment or one manual pack
+  opening counts once, and the sale path's `auto:` openings are never credited to a person.
+- I left out "stock value now against the start of the year": nothing stores a valuation per
+  date, and rebuilding one from every movement is not worth the cost for one card.
+
+Nothing is stored. Each read runs SQL aggregates (`internal/modules/yearrecap/queries.go` and
+`staff.go`) within a 20 second budget and caches the recap in Redis (`sharedcache.GetOrSet`): a
+running year for the refresh cooldown, a finished year for 24 hours. A refresh reads the cached
+recap's `computed_at`, refuses inside the cooldown and otherwise drops the entry, so a button can
+never hammer the database. Settings are layered by the shared `recap.Resolve`: the built-in
+defaults, then `RECAP_DEFAULTS`, then the platform `service_configs` row `year_recap`, then the
+tenant's row (written through `PUT /settings/year_recap`), and a bad layer is logged and skipped.
+
+Every subquery leads with `tenant_id` on an index that already exists: consumptions
+`(tenant_id, created_at)`, goods_receipts, stock_transfers and stock_counts `(tenant_id, status)`,
+goods_receipt_lines `(tenant_id, goods_receipt_id)`, stock_adjustments `(tenant_id, reason)`,
+stock_breakdowns `(tenant_id)`, warehouses `(tenant_id, outlet_id)`. No migration was needed. If
+the breakdown or adjustment tables grow large enough for a year's scan to matter, the next step
+is `(tenant_id, created_at)` on stock_breakdowns and `(tenant_id, adjusted_by, adjusted_at)` on
+stock_adjustments.
+
 ## Authentication
 
 - **JWT validation** via `shared-auth-client` v0.3.1 (JWKS from `sso.codevertexafrica.com`)

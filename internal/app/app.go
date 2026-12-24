@@ -53,6 +53,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/modules/transfers"
 	"github.com/bengobox/inventory-service/internal/modules/units"
 	"github.com/bengobox/inventory-service/internal/modules/vendorbalances"
+	"github.com/bengobox/inventory-service/internal/modules/yearrecap"
 	"github.com/bengobox/inventory-service/internal/platform/database"
 	"github.com/bengobox/inventory-service/internal/platform/events"
 	"github.com/bengobox/inventory-service/internal/platform/subscriptions"
@@ -354,6 +355,8 @@ func New(ctx context.Context) (*App, error) {
 	inventoryExtrasHandler.SetMenuEngineeringService(menuEngSvc)
 	reportsSvc := reports.NewService(ormClient, log)
 	inventoryExtrasHandler.SetReportsService(reportsSvc)
+	// Year in Review: computed on request from the stock tables and cached in Redis.
+	inventoryExtrasHandler.SetRecap(yearrecap.NewService(yearrecap.NewStore(sqlDB), yearrecap.NewEntSettingsStore(ormClient), cacheAside, log))
 	docSvc := documents.NewService(ormClient, cacheAside, cfg.Auth.ServiceURL, log)
 	transferSvc.WithSequence(docSvc.Seq())    // numeric-by-default transfer numbers via document sequence
 	itemsSvc.SetSequenceService(docSvc.Seq()) // numeric-by-default SKUs via document sequence; legacy per-category prefix mode when a tenant has one configured

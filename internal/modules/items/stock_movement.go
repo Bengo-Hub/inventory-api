@@ -30,6 +30,13 @@ var errReportDBMissing = errors.New("stock movement reports: report database not
 //   - sale_edit_increase: extra quantity added to a sale after it was rung up
 var usageReasons = []string{"sale", "pos_sale", "sale_edit_increase", "production", "conference_meal"}
 
+// UsageReasons returns a copy of usageReasons for other packages that measure stock moved out
+// (the Year in Review), so they count exactly what these reports count and cannot change it.
+func UsageReasons() []string { return append([]string(nil), usageReasons...) }
+
+// WarehouseParam is warehouseParam for movement SQL written in other packages.
+func WarehouseParam(ids []uuid.UUID) any { return warehouseParam(ids) }
+
 // movementCTE groups usage consumption lines per SKU since a floor date: when the SKU last moved
 // and how much moved from the window start on. Parameters: $1 tenant, $2 usage reasons, $3 window
 // start, $4 floor, $5 warehouse ids (NULL means every warehouse). A scoped report counts only
