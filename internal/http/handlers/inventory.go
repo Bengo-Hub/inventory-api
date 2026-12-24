@@ -23,6 +23,7 @@ import (
 	entwarehouse "github.com/bengobox/inventory-service/internal/ent/warehouse"
 	invmiddleware "github.com/bengobox/inventory-service/internal/http/middleware"
 	"github.com/bengobox/inventory-service/internal/modules/approvals"
+	"github.com/bengobox/inventory-service/internal/modules/breakbulk"
 	"github.com/bengobox/inventory-service/internal/modules/bulkjobs"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 	"github.com/bengobox/inventory-service/internal/modules/items"
@@ -281,6 +282,8 @@ func (h *InventoryHandler) RegisterRoutes(r chi.Router) {
 		// alternatives the till can sell in place of this item, with stock at the outlet.
 		inv.Get("/items/{itemId}/alternatives", h.GetItemAlternatives)
 		inv.With(perm(rbac.PermItemsChange)).Put("/items/{itemId}/interchangeable", h.SetItemInterchangeable)
+		// Break-bulk: the loose items a sealed pack opens into (the other side of break_bulk).
+		inv.Get("/items/{itemId}/break-bulk/children", h.ListBreakBulkChildren)
 		// Variant matrix (size x colour ...): creates/updates/deactivates the variant child items.
 		inv.With(perm(rbac.PermVariantsChange)).Put("/items/{itemId}/variants", h.SaveItemVariants)
 
@@ -1557,6 +1560,11 @@ func (h *InventoryHandler) CreateItem(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "DUPLICATE_SKU", fmt.Sprintf("SKU %q is already in use for this tenant — choose a different one.", dupErr.SKU))
 			return
 		}
+		var linkErr *breakbulk.LinkError
+		if errors.As(err, &linkErr) {
+			writeError(w, http.StatusUnprocessableEntity, "BREAK_BULK_LINK_INVALID", linkErr.Error())
+			return
+		}
 		h.log.Error("create item failed", zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", err.Error())
 		return
@@ -1606,6 +1614,11 @@ func (h *InventoryHandler) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		var unitErr *items.StockUnitChangeError
 		if errors.As(err, &unitErr) {
 			writeError(w, http.StatusUnprocessableEntity, "STOCK_UNIT_CHANGE_NEEDS_FACTOR", unitErr.Error())
+			return
+		}
+		var linkErr *breakbulk.LinkError
+		if errors.As(err, &linkErr) {
+			writeError(w, http.StatusUnprocessableEntity, "BREAK_BULK_LINK_INVALID", linkErr.Error())
 			return
 		}
 		h.log.Error("update item failed", zap.Error(err))

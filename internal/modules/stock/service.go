@@ -1889,6 +1889,10 @@ func (s *Service) ConsumeReservation(ctx context.Context, tenantID, reservationI
 	}
 
 	method := s.costingMethod(ctx, tenantID)
+	var breakBulkSettings map[string]any
+	if cfg := s.tenantConfig(ctx, tenantID); cfg != nil {
+		breakBulkSettings = cfg.Settings
+	}
 	var lotsConsumed []ConsumedLot
 	// The dispense is costed exactly like a direct sale: one ConsumptionLine per layer drawn at
 	// that layer's own cost (any uncovered remainder at standard cost) under a parent Consumption
@@ -1905,36 +1909,51 @@ func (s *Service) ConsumeReservation(ctx context.Context, tenantID, reservationI
 			continue
 		}
 
-		itm, err := tx.Item.Query().
+		// Loop-local errors use their own names: a `:=` on err here would shadow the function's
+		// err, and the deferred rollback (which checks that err) would then skip a failed write,
+		// leaving the transaction open until its context ends.
+		itm, ierr := tx.Item.Query().
 			Where(item.TenantID(tenantID), item.Sku(ri.SKU)).
 			Only(ctx)
-		if err != nil {
+		if ierr != nil {
 			continue
 		}
 		if s.isCompositeReservationLine(ctx, tx, tenantID, ri, itm) {
 			continue // its ingredient lines carry the deduction
 		}
 
-		bal, err := tx.InventoryBalance.Query().
+		bal, berr := tx.InventoryBalance.Query().
 			Where(
 				inventorybalance.TenantID(tenantID),
 				inventorybalance.ItemID(itm.ID),
 				inventorybalance.WarehouseID(whID),
 			).
 			First(ctx)
-		if ent.IsNotFound(err) {
+		if ent.IsNotFound(berr) {
 			// First-ever consumption of this item at this warehouse — auto-create a zero
 			// balance (same pattern as RecordConsumption/AdjustStock) instead of silently
 			// skipping the line: without a row to decrement, this reservation's consumption
 			// left no trace anywhere. See [[oversell-negative-stock-settlement]].
-			bal, err = tx.InventoryBalance.Create().
+			bal, berr = tx.InventoryBalance.Create().
 				SetTenantID(tenantID).
 				SetItemID(itm.ID).
 				SetWarehouseID(whID).
 				Save(ctx)
 		}
-		if err != nil {
+		if berr != nil {
 			continue
+		}
+
+		// Auto break-bulk, the same as a direct sale (see RecordConsumption): open sealed packs
+		// when the loose stock cannot cover the reserved quantity.
+		var opened *BreakdownResponse
+		if opened, err = s.autoOpenPacks(ctx, tx, tenantID, whID, itm, bal.OnHand, ri.ReservedQty, breakBulkSettings, resv.OrderID, ""); err != nil {
+			return nil, err
+		}
+		if opened != nil {
+			if bal, err = tx.InventoryBalance.Get(ctx, bal.ID); err != nil {
+				return nil, fmt.Errorf("stock: reload balance for sku=%s: %w", ri.SKU, err)
+			}
 		}
 
 		// Atomic on_hand delta (matches RecordConsumption's pattern, closes a lost-update race
@@ -2107,6 +2126,10 @@ func (s *Service) RecordConsumption(ctx context.Context, tenantID uuid.UUID, req
 
 	// Tenant policy resolved once: non-depletion + theoretical-usage recording.
 	cfg := s.tenantConfig(ctx, tenantID)
+	var breakBulkSettings map[string]any
+	if cfg != nil {
+		breakBulkSettings = cfg.Settings
+	}
 
 	// Explode each requested SKU into its raw ingredients (mirrors CreateReservation) so
 	// callers may pass a menu-item SKU and we consume the recipe BOM. A SKU with no recipe
@@ -2315,6 +2338,14 @@ func (s *Service) RecordConsumption(ctx context.Context, tenantID uuid.UUID, req
 		switch {
 		case berr == nil:
 			deduct := cl.Quantity // keep fractional — do not truncate sub-unit consumption
+
+			// Auto break-bulk: a loose item linked to a sealed pack opens whole packs first when
+			// its loose stock cannot cover this line (modules/breakbulk). It runs in this same
+			// transaction, so the opening commits or rolls back with the sale, and the deduction
+			// below then compounds on the opened units through the same atomic delta.
+			if _, err = s.autoOpenPacks(ctx, tx, tenantID, whID, itm, bal.OnHand, deduct, breakBulkSettings, req.OrderID, req.OrderNumber); err != nil {
+				return nil, err
+			}
 
 			// Atomic SQL-level decrement (SET on_hand = on_hand + $delta), not a read-then-
 			// computed-write — two concurrent consumptions against the SAME balance row (e.g.

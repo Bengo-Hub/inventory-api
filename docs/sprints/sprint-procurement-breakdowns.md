@@ -75,6 +75,20 @@
     `TestOutletContextRules` covers both. Any S2S caller relying on `X-Outlet-ID` was affected
     from `f5a4074` until this fix.
 
+## Phase 5: Auto break-bulk at sale (2026-12-24)
+Plan: `.claude/plans/year-recap-and-auto-break-bulk-2026-12-24.md`. A POS client asked for "unwrapped" stock: sell loose units out of a sealed pack and have the pack open by itself.
+
+- [x] **Link.** A loose item names its pack in `metadata.break_bulk` = `{parent_item_id, parent_sku, units_per_parent}`, always an object. `modules/breakbulk` parses, writes and checks it on item create and update: the pack must be one of the tenant's stock-holding items, never the item itself, never a pack that already opens into it. A bad link answers 422 `BREAK_BULK_LINK_INVALID`. The item DTO mirrors it as `break_bulk`.
+- [x] **Switch.** `auto_break_bulk` on the settings API (a plain true or false). It is stored in `TenantInventoryConfig.settings` only when it differs from the platform default (`INVENTORY_AUTO_BREAK_BULK`, on when unset). The link itself is the opt-in.
+- [x] **One breakdown implementation.** `stock.Service.breakdownTx` runs inside the caller's transaction and is shared by `POST /stock/breakdowns` and the sale path. Balances move by atomic deltas. The parent's cost layers are drawn in the tenant's costing order and their value lands on the child as one `BRK-<id>` layer, so units sold out of a pack cost what the pack cost. Before this the manual breakdown left the layers untouched, so the pack's layers outlived its stock and the loose sales fell back to standard cost.
+- [x] **Sale path.** `RecordConsumption` (POS backflush and ordering S2S) and `ConsumeReservation` open whole packs when the loose stock cannot cover a line: `ceil(shortfall / units_per_parent)`, capped at the packs on hand. The opening shares the sale's transaction, so a redelivered sale (same idempotency key) opens nothing and a rolled back one takes its openings with it. Anything the packs cannot cover oversells as before. The breakdown header and both adjustments carry `auto:sale-<order number>`.
+- [x] **Event.** `inventory.stock.broken_down` now carries `auto`, `reference`, `cost_allocated` and, for a sale, `order_id`. KRA sees both sides through the existing `stock.updated` cascade, the same as a manual breakdown.
+- [x] **Catalogue.** `ListItems` returns `available_with_packs` for linked loose items (one batched balance query per page, same outlet scope as `available`). `GET /items/{itemId}/break-bulk/children` lists what a pack opens into.
+- [x] **Metadata keep.** Item updates now keep the stored metadata when none is sent (bulk imports and recipe cost refreshes used to wipe it) and always keep `variant_of`, `variant_attributes` and `break_bulk` unless the update names them. Null removes one.
+- [x] Fixed on the way: `ConsumeReservation` shadowed its `err` inside the line loop, so a failed balance write returned without rolling the transaction back.
+- [ ] Open: one level only (a carton that opens into packs that open into loose units needs two links and does not cascade yet). Voids and returns put units back as loose stock and never re-seal a pack. Online reservations still reserve only the loose stock that is free at checkout.
+- [ ] Tests: `TestRecordConsumption_AutoBreakBulk` (local PG17), `TestKeepStoredMetadata`, `modules/breakbulk` unit tests. Run under the build slot.
+
 ## Definition of Done
 - [ ] `go build ./...`; Ent+Atlas migration applied to local PG17; `pnpm build` (inventory-ui).
 - [ ] Breakdown conserves inventory value; events consumed by treasury (GR/IR) verified via logs.

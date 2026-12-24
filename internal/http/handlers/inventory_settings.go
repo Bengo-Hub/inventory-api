@@ -17,6 +17,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/ent/schema"
 	entconfig "github.com/bengobox/inventory-service/internal/ent/tenantinventoryconfig"
 	invmiddleware "github.com/bengobox/inventory-service/internal/http/middleware"
+	"github.com/bengobox/inventory-service/internal/modules/breakbulk"
 	"github.com/bengobox/inventory-service/internal/modules/bulkjobs"
 	"github.com/bengobox/inventory-service/internal/modules/items"
 	"github.com/bengobox/inventory-service/internal/modules/rbac"
@@ -127,9 +128,11 @@ type inventorySettingsResponse struct {
 	// Label printing — tenant's saved default template/format for barcode label printing (see
 	// inventory-api/internal/modules/barcode.LabelTemplateByName for valid template names).
 	LabelPrintDefaults schema.LabelPrintDefaults `json:"label_print_defaults"`
+	// AutoBreakBulk is the effective switch: the tenant's choice, else the platform default.
+	AutoBreakBulk bool `json:"auto_break_bulk"`
 	// Settings is the open tunables bag (price_guard and similar).
-	Settings map[string]any `json:"settings,omitempty"`
-	UpdatedAt          string                    `json:"updated_at"`
+	Settings  map[string]any `json:"settings,omitempty"`
+	UpdatedAt string         `json:"updated_at"`
 }
 
 func toInventorySettingsResponse(c *ent.TenantInventoryConfig) inventorySettingsResponse {
@@ -155,7 +158,7 @@ func toInventorySettingsResponse(c *ent.TenantInventoryConfig) inventorySettings
 		RecipeItemsNonDepletingDefault: c.RecipeItemsNonDepletingDefault,
 		RecordTheoreticalUsage:         c.RecordTheoreticalUsage,
 		AutoHideOnStockOut:             c.AutoHideOnStockOut,
-		LotsModuleEnabled:            c.LotsModuleEnabled,
+		LotsModuleEnabled:              c.LotsModuleEnabled,
 		RecipesModuleEnabled:           c.RecipesModuleEnabled,
 		PurchaseOrdersEnabled:          c.PurchaseOrdersEnabled,
 		SupplierManagementEnabled:      c.SupplierManagementEnabled,
@@ -170,6 +173,7 @@ func toInventorySettingsResponse(c *ent.TenantInventoryConfig) inventorySettings
 		PricesInclusiveOfTax:           c.PricesInclusiveOfTax,
 		DefaultTaxCode:                 c.DefaultTaxCode,
 		LabelPrintDefaults:             c.LabelPrintDefaults,
+		AutoBreakBulk:                  breakbulk.Enabled(c.Settings),
 		Settings:                       c.Settings,
 		UpdatedAt:                      c.UpdatedAt.Format("2006-01-02T15:04:05Z"),
 	}
@@ -247,7 +251,7 @@ type updateInventorySettingsInput struct {
 	RecipeItemsNonDepletingDefault *bool                      `json:"recipe_items_non_depleting_default"`
 	RecordTheoreticalUsage         *bool                      `json:"record_theoretical_usage"`
 	AutoHideOnStockOut             *bool                      `json:"auto_hide_on_stock_out"`
-	EnableRoomPricing             *bool                      `json:"enable_room_pricing"`
+	EnableRoomPricing              *bool                      `json:"enable_room_pricing"`
 	EnableFacilityBooking          *bool                      `json:"enable_facility_booking"`
 	EnableConferencePackages       *bool                      `json:"enable_conference_packages"`
 	PerOutletPricingEnabled        *bool                      `json:"per_outlet_pricing_enabled"`
@@ -258,6 +262,8 @@ type updateInventorySettingsInput struct {
 	DefaultTaxCode                 *string                    `json:"default_tax_code"`
 	CostingMethod                  *string                    `json:"costing_method"`
 	LabelPrintDefaults             *schema.LabelPrintDefaults `json:"label_print_defaults"`
+	// AutoBreakBulk turns the opening of sealed packs at sale on or off (modules/breakbulk).
+	AutoBreakBulk *bool `json:"auto_break_bulk"`
 	// Settings keys are merged into the stored bag; a key set to null is removed.
 	Settings map[string]any `json:"settings"`
 }
@@ -443,6 +449,14 @@ func (h *InventorySettingsHandler) PutSettings(w http.ResponseWriter, r *http.Re
 	}
 	if input.LabelPrintDefaults != nil {
 		upd = upd.SetLabelPrintDefaults(*input.LabelPrintDefaults)
+	}
+	// auto_break_bulk is a plain switch on the wire and lives in the settings bag: stored only
+	// when it differs from the platform default, so a tenant that never chose follows the default.
+	if input.AutoBreakBulk != nil {
+		if input.Settings == nil {
+			input.Settings = map[string]any{}
+		}
+		input.Settings[breakbulk.SettingKey] = breakbulk.SettingPatch(*input.AutoBreakBulk)
 	}
 	if input.Settings != nil {
 		if perr := tenantconfig.ValidateSettings(input.Settings); perr != nil {

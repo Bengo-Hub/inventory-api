@@ -37,6 +37,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/ent/tenantinventoryconfig"
 	entunit "github.com/bengobox/inventory-service/internal/ent/unit"
 	"github.com/bengobox/inventory-service/internal/ent/warehouse"
+	"github.com/bengobox/inventory-service/internal/modules/breakbulk"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 	"github.com/bengobox/inventory-service/internal/modules/stockcalc"
 	"github.com/bengobox/inventory-service/internal/modules/units"
@@ -545,6 +546,10 @@ type ItemDTO struct {
 	// Ignored on create and update; write them through metadata or PUT /items/{id}/variants.
 	VariantOf         string            `json:"variant_of,omitempty"`
 	VariantAttributes map[string]string `json:"variant_attributes,omitempty"`
+	// BreakBulk is a read-only mirror of metadata.break_bulk: the sealed pack this loose item is
+	// sold out of and how many loose units one pack holds (see modules/breakbulk). Ignored on
+	// create and update; write it through metadata, where it is checked on save.
+	BreakBulk *breakbulk.Link `json:"break_bulk,omitempty"`
 	// Images surfaces the item's IMAGE assets (multi-image gallery). Populated when the
 	// `assets` edge is eager-loaded; primary first. ImageURL above remains the primary
 	// image URL for backward compatibility with single-image clients.
@@ -621,6 +626,10 @@ type ItemDTO struct {
 	// Populated by ListItems; nil when no balance row exists.
 	Available *float64 `json:"available,omitempty"`
 	OnHand    *float64 `json:"on_hand,omitempty"`
+	// AvailableWithPacks is, for a loose item linked to a pack (break_bulk), its own available
+	// stock plus the whole packs available times units_per_parent, over the same warehouses as
+	// Available. Set by ListItems with one batched query per page; nil for items without a link.
+	AvailableWithPacks *float64 `json:"available_with_packs,omitempty"`
 	// UnitAbbreviation/UnitName resolve UnitID to display text (e.g. "btl"/"BOTTLE") so a
 	// bridged item's on_hand/available (a fractional STOCK-unit count, not the content unit)
 	// never renders as a bare, unlabeled number — see AvailableContentQty below for the
@@ -1189,6 +1198,9 @@ func (s *Service) mapToDTO(i *ent.Item) *ItemDTO {
 	if parentID, ok := VariantOfFromMetadata(i.Metadata); ok {
 		dto.VariantOf = parentID.String()
 		dto.VariantAttributes = VariantAttributesFromMetadata(i.Metadata)
+	}
+	if link, ok := breakbulk.Read(i.Metadata); ok {
+		dto.BreakBulk = &link
 	}
 	// Surface the multi-image gallery when the assets edge has been eager-loaded. Only IMAGE
 	// assets are exposed; primary first, then by display_order. When no explicit image_url is
@@ -1766,6 +1778,7 @@ func (s *Service) ListItems(ctx context.Context, tenantID uuid.UUID, typeFilter,
 			}
 			dtos[i] = *dto
 		}
+		s.enrichAvailableWithPacks(innerCtx, tenantID, dtos, balanceScopeWarehouseIDs)
 		// Enrich with effective selling price + tax split for POS/ordering proxies.
 		s.enrichPrices(innerCtx, tenantID, cfg, dtos)
 		s.enrichModifierGroups(innerCtx, dtos)
@@ -2797,6 +2810,13 @@ func (s *Service) createItemOnce(ctx context.Context, tenantID uuid.UUID, dto It
 	if dto.TaxCodeID == "" {
 		dto.TaxCodeID = s.AutomaticTaxCode(ctx, tenantID)
 	}
+	// A break-bulk link (the pack this loose item is sold out of) is checked and completed with
+	// the pack's id and SKU before anything is written; a bad link is a *breakbulk.LinkError.
+	meta, lerr := breakbulk.Normalize(ctx, s.client, tenantID, uuid.Nil, dto.SKU, dto.Metadata)
+	if lerr != nil {
+		return nil, lerr
+	}
+	dto.Metadata = meta
 
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
@@ -3236,6 +3256,9 @@ func (s *Service) UpdateItem(ctx context.Context, tenantID uuid.UUID, id uuid.UU
 		Only(ctx)
 	if pErr == nil {
 		prevCostPrice = prevItm.CostPrice
+		// Metadata is written whole: keep what this update does not mention (all of it when no
+		// metadata is sent, else the variant and break-bulk links).
+		dto.Metadata = keepStoredMetadata(prevItm.Metadata, dto.Metadata)
 		// Keep metadata.tax_code_source across the wholesale metadata replace below, and mark a
 		// changed code as chosen by hand.
 		stampTaxCodeSource(prevItm, &dto)
@@ -3262,6 +3285,15 @@ func (s *Service) UpdateItem(ctx context.Context, tenantID uuid.UUID, id uuid.UU
 
 	if err = validatePriceBand(&dto); err != nil {
 		return nil, fmt.Errorf("items: %w", err)
+	}
+	// The break-bulk link is checked against this item (never its own pack, never a pack that
+	// already opens into it) and completed with the pack's id and SKU; see createItemOnce.
+	selfSKU := dto.SKU
+	if pErr == nil {
+		selfSKU = prevItm.Sku
+	}
+	if dto.Metadata, err = breakbulk.Normalize(ctx, s.client, tenantID, id, selfSKU, dto.Metadata); err != nil {
+		return nil, err
 	}
 	// Auto-compute EP cost from purchase fields if not explicitly provided.
 	resolveEPCost(&dto, s.stockUnitAbbr(ctx, dto.UnitID))

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/bengobox/inventory-service/internal/ent"
+	"github.com/bengobox/inventory-service/internal/modules/breakbulk"
 	"github.com/bengobox/inventory-service/internal/modules/interchangeable"
 )
 
@@ -60,6 +61,12 @@ func ValidateSettings(s map[string]any) error {
 		return err
 	}
 	if err := interchangeable.ValidateSetting(s); err != nil {
+		return err
+	}
+	if err := breakbulk.ValidateSetting(s); err != nil {
+		return err
+	}
+	if err := validateYearRecap(s); err != nil {
 		return err
 	}
 	raw, present := s["price_guard"]
