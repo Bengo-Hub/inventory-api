@@ -1778,7 +1778,15 @@ func (s *Service) ListItems(ctx context.Context, tenantID uuid.UUID, typeFilter,
 			}
 			dtos[i] = *dto
 		}
-		s.enrichAvailableWithPacks(innerCtx, tenantID, dtos, balanceScopeWarehouseIDs)
+		// Packs count as sellable only while a sale opens them by itself (the tenant's
+		// auto_break_bulk switch); with it off, the till shows loose stock alone.
+		var invSettings map[string]any
+		if cfg != nil {
+			invSettings = cfg.Settings
+		}
+		if breakbulk.Enabled(invSettings) {
+			s.enrichAvailableWithPacks(innerCtx, tenantID, dtos, balanceScopeWarehouseIDs)
+		}
 		// Enrich with effective selling price + tax split for POS/ordering proxies.
 		s.enrichPrices(innerCtx, tenantID, cfg, dtos)
 		s.enrichModifierGroups(innerCtx, dtos)
