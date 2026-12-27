@@ -178,7 +178,7 @@ func (h *InventoryHandler) StockValuationReportPDF(w http.ResponseWriter, r *htt
 			{Label: "SKU Count", Value: strconv.Itoa(val.ItemCount), Sub: fmtQtyReport(val.TotalUnits) + " units on hand"},
 		},
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	// Top items by value.
 	rows := make([][]docs.Cell, 0, len(val.TopItems))
@@ -292,7 +292,7 @@ func (h *InventoryHandler) StockDeadstockReportPDF(w http.ResponseWriter, r *htt
 			{Label: "Lookback", Value: strconv.Itoa(days) + " days"},
 		},
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	rows := make([][]docs.Cell, 0, len(dead.Items))
 	for _, it := range dead.Items {
@@ -391,7 +391,7 @@ func (h *InventoryHandler) StockFastMovingReportPDF(w http.ResponseWriter, r *ht
 			{Label: "Lookback", Value: strconv.Itoa(days) + " days"},
 		},
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	rows := make([][]docs.Cell, 0, len(fast.Items))
 	for _, it := range fast.Items {
@@ -508,7 +508,7 @@ func (h *InventoryExtrasHandler) FoodCostVarianceReportPDF(w http.ResponseWriter
 			Rows: rows,
 		}},
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	streamReportDoc(w, h.log, rep, format, "food-cost-variance")
 }
@@ -607,7 +607,7 @@ func (h *InventoryExtrasHandler) MenuEngineeringReportPDF(w http.ResponseWriter,
 			},
 		}},
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	streamReportDoc(w, h.log, rep, format, "menu-engineering")
 }

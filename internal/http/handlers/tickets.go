@@ -128,7 +128,7 @@ func (h *InventoryHandler) GetPublicTicketPDF(w http.ResponseWriter, r *http.Req
 		}
 	}
 	if h.docSvc != nil {
-		b := h.docSvc.GetBranding(r.Context(), tenantID)
+		b := h.docSvc.GetBranding(r.Context(), tenantID, reportOutlet(r))
 		in.CompanyName = b.CompanyName
 		in.LogoURL = b.LogoURL
 		in.PrimaryColor = b.PrimaryColor

@@ -131,7 +131,7 @@ func (h *InventoryHandler) GenerateStockHistoryDocument(w http.ResponseWriter, r
 	}
 
 	doc := documents.StockHistoryDoc{
-		Branding: h.docSvc.GetBranding(ctx, tenantID),
+		Branding: h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)),
 		ItemName: res.Item.Name,
 		ItemSKU:  res.Item.Sku,
 		Scope:    strings.Join(scopeParts, " · "),

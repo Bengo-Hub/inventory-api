@@ -83,7 +83,7 @@ func (h *InventoryExtrasHandler) GenerateRequisitionPDF(w http.ResponseWriter, r
 	}
 
 	doc := documents.RequisitionDoc{
-		Branding:        h.docSvc.GetBranding(ctx, tenantID),
+		Branding:        h.docSvc.GetBranding(ctx, tenantID, rq.OutletID),
 		ReferenceNumber: rq.ReferenceNumber,
 		Date:            rq.CreatedAt.Format("02 January 2006"),
 		Status:          string(rq.Status),

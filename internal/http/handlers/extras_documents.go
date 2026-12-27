@@ -115,7 +115,7 @@ func (h *InventoryExtrasHandler) GeneratePurchaseOrderPDF(w http.ResponseWriter,
 	}
 
 	doc := documents.PurchaseOrderDoc{
-		Branding:      h.docSvc.GetBranding(ctx, tenantID),
+		Branding:      h.docSvc.GetBranding(ctx, tenantID, h.docSvc.WarehouseOutlet(ctx, tenantID, po.WarehouseID)),
 		PONumber:      po.PoNumber,
 		Date:          effectivePODate(po).Format("02 January 2006"),
 		Currency:      po.Currency,

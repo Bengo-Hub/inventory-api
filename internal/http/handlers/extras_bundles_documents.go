@@ -89,7 +89,7 @@ func (h *InventoryExtrasHandler) GenerateBundleSpecPDF(w http.ResponseWriter, r 
 	}
 
 	doc := documents.BundleSpecDoc{
-		Branding:    h.docSvc.GetBranding(ctx, tenantID),
+		Branding:    h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)),
 		BundleName:  b.Name,
 		ItemName:    b.ItemName,
 		ItemSKU:     h.itemSKU(ctx, tenantID, b.ItemID, nil),

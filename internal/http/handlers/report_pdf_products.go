@@ -140,7 +140,7 @@ func (h *InventoryHandler) ProductsExportPDF(w http.ResponseWriter, r *http.Requ
 			Rows:    productRows(rows, true),
 		})
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	streamReportDoc(w, h.log, rep, format, "products")
 }

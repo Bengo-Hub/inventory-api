@@ -42,6 +42,8 @@ This document provides detailed integration information for all external service
 - `auth.outlet.updated` - Update outlet metadata
 - `auth.user.signature_updated` - A user saved, replaced or deleted their signature: I drop the cached lookup in the auth-client `SignatureClient`
 
+**An outlet's own brand (28 December 2026)**: an outlet can have its own logo, colours, name and contacts in auth-api (`metadata.brand`). `documents.Service.GetBranding` takes the outlet and lays them over the tenant's (shared `cache` `GetDetailsForOutlet`). A document about a warehouse carries that warehouse's outlet, whoever prints it; a report, barcode sheet or ticket carries the outlet being looked at. The address, tagline and KRA PIN stay the tenant's.
+
 **Saved signatures**: approvals read the approver's signature from auth-api (`GET /api/v1/s2s/users/{id}/signature`, `INTERNAL_SERVICE_KEY`) through auth-client v0.21.0 and keep a fixed copy in inventory's private object storage. Details in `docs/procurement-approvals.md`, "Approver signatures".
 
 ### Ordering-Backend

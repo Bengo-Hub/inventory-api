@@ -140,7 +140,7 @@ func (h *StockCountHandler) GenerateStockCountPDF(w http.ResponseWriter, r *http
 	}
 
 	doc := documents.StockCountDoc{
-		Branding:      h.docSvc.GetBranding(ctx, tenantID),
+		Branding:      h.docSvc.GetBranding(ctx, tenantID, h.docSvc.WarehouseOutlet(ctx, tenantID, &count.WarehouseID)),
 		Mode:          mode,
 		Reference:     count.Reference,
 		Date:          count.CreatedAt.Format("02 January 2006"),

@@ -110,7 +110,7 @@ func (h *InventoryExtrasHandler) GenerateRFQPDF(w http.ResponseWriter, r *http.R
 	}
 
 	doc := documents.RFQDoc{
-		Branding:          h.docSvc.GetBranding(ctx, tenantID),
+		Branding:          h.docSvc.GetBranding(ctx, tenantID, h.docSvc.WarehouseOutlet(ctx, tenantID, full.WarehouseID)),
 		RFQNumber:         full.RfqNumber,
 		Title:             full.Title,
 		Date:              full.CreatedAt.Format("02 January 2006"),

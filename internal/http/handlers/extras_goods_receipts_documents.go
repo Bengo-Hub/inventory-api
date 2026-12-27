@@ -144,7 +144,7 @@ func (h *InventoryExtrasHandler) GenerateGoodsReceiptPDF(w http.ResponseWriter, 
 	}
 
 	doc := documents.GoodsReceiptDoc{
-		Branding:            h.docSvc.GetBranding(ctx, tenantID),
+		Branding:            h.docSvc.GetBranding(ctx, tenantID, h.docSvc.WarehouseOutlet(ctx, tenantID, warehouseID)),
 		GrnNumber:           g.GrnNumber,
 		Date:                g.ReceivedDate.Format("02 January 2006"),
 		Status:              string(g.Status),

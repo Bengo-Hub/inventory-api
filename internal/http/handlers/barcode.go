@@ -215,7 +215,7 @@ func (h *InventoryHandler) GetItemLabelPDF(w http.ResponseWriter, r *http.Reques
 	lbl := barcode.Label{Title: it.Name, Sku: it.Sku, Symbology: sym, Content: content}
 	var companyName string
 	if h.docSvc != nil {
-		companyName = h.docSvc.GetBranding(r.Context(), tenantID).CompanyName
+		companyName = h.docSvc.GetBranding(r.Context(), tenantID, reportOutlet(r)).CompanyName
 	}
 
 	q := r.URL.Query()
@@ -393,7 +393,7 @@ func (h *InventoryHandler) PrintLabels(w http.ResponseWriter, r *http.Request) {
 		batch.Template = barcode.CustomLabelTemplate(req.CustomLabelW, req.CustomLabelH, req.CustomLanes, req.CustomGapX, req.CustomGapY, resolveRotate(req.Rotate, false))
 	}
 	if h.docSvc != nil {
-		batch.CompanyName = h.docSvc.GetBranding(r.Context(), tenantID).CompanyName
+		batch.CompanyName = h.docSvc.GetBranding(r.Context(), tenantID, reportOutlet(r)).CompanyName
 	}
 
 	out, err := batch.Render()
@@ -461,7 +461,7 @@ func (h *InventoryHandler) printLabelsPreview(w http.ResponseWriter, r *http.Req
 	}
 	var companyName string
 	if h.docSvc != nil {
-		companyName = h.docSvc.GetBranding(r.Context(), tenantID).CompanyName
+		companyName = h.docSvc.GetBranding(r.Context(), tenantID, reportOutlet(r)).CompanyName
 	}
 
 	pdf, err := barcode.RenderThermalPreviewPDF(labels, companyName, tmpl)

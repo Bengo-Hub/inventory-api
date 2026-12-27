@@ -102,7 +102,7 @@ func (h *InventoryExtrasHandler) StockExportPDF(w http.ResponseWriter, r *http.R
 			Rows:    stockRows(rows, true),
 		})
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	streamReportDoc(w, h.log, rep, format, "stock-levels")
 }

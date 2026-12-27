@@ -147,7 +147,7 @@ func (h *InventoryHandler) GenerateStockAdjustmentDocument(w http.ResponseWriter
 	}
 
 	doc := documents.StockAdjustmentDoc{
-		Branding:      h.docSvc.GetBranding(ctx, tenantID),
+		Branding:      h.docSvc.GetBranding(ctx, tenantID, h.docSvc.WarehouseOutlet(ctx, tenantID, &rows[0].WarehouseID)),
 		Reference:     reference,
 		Date:          rows[0].AdjustedAt.Format("02 January 2006"),
 		WarehouseName: warehouseName,

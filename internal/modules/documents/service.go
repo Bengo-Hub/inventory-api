@@ -10,6 +10,7 @@ import (
 
 	"github.com/bengobox/inventory-service/internal/ent"
 	enttenant "github.com/bengobox/inventory-service/internal/ent/tenant"
+	entwarehouse "github.com/bengobox/inventory-service/internal/ent/warehouse"
 	"github.com/bengobox/inventory-service/internal/modules/providerfooter"
 )
 
@@ -38,9 +39,26 @@ func NewService(client *ent.Client, cache *sharedcache.Aside, authURL string, lo
 // Seq exposes the per-tenant document-number generator.
 func (s *Service) Seq() *SequenceService { return s.seq }
 
-// GetBranding resolves tenant branding (logo, name, contacts) from the auth cache.
-// Always returns a usable Branding (degrades gracefully on cache/auth failure).
-func (s *Service) GetBranding(ctx context.Context, tenantID uuid.UUID) Branding {
+// WarehouseOutlet is the outlet a warehouse belongs to, nil for a shared warehouse or none. A
+// document about a warehouse carries that outlet's brand, whoever prints it.
+func (s *Service) WarehouseOutlet(ctx context.Context, tenantID uuid.UUID, warehouseID *uuid.UUID) *uuid.UUID {
+	if warehouseID == nil {
+		return nil
+	}
+	wh, err := s.ent.Warehouse.Query().
+		Where(entwarehouse.ID(*warehouseID), entwarehouse.TenantID(tenantID)).
+		Select(entwarehouse.FieldOutletID).Only(ctx)
+	if err != nil {
+		return nil
+	}
+	return wh.OutletID
+}
+
+// GetBranding resolves the branding (logo, name, contacts) from the auth cache: the outlet's own
+// where it has one, else the tenant's; nil outletID means the whole business. The address, tagline
+// and KRA PIN are always the tenant's. Always returns a usable Branding (degrades gracefully on
+// cache/auth failure).
+func (s *Service) GetBranding(ctx context.Context, tenantID uuid.UUID, outletID *uuid.UUID) Branding {
 	b := Branding{}
 	// Independent of the tenant-cache lookup below (own local ServiceConfig lookup), so it
 	// must be resolved even when that lookup fails and this degrades to an empty Branding.
@@ -54,7 +72,11 @@ func (s *Service) GetBranding(ctx context.Context, tenantID uuid.UUID) Branding 
 	if s.cache == nil || s.authURL == "" {
 		return b
 	}
-	td, err := sharedcache.GetTenantDetails(ctx, s.cache, s.authURL, t.Slug, sharedcache.DefaultTenantTTL)
+	outlet := ""
+	if outletID != nil {
+		outlet = outletID.String()
+	}
+	td, err := sharedcache.GetDetailsForOutlet(ctx, s.cache, s.authURL, t.Slug, outlet)
 	if err != nil {
 		s.log.Warn("documents: branding fetch failed", zap.String("slug", t.Slug), zap.Error(err))
 		return b

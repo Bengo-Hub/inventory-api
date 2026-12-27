@@ -115,7 +115,7 @@ func (h *InventoryExtrasHandler) GeneratePurchaseReturnPDF(w http.ResponseWriter
 	}
 
 	doc := documents.PurchaseReturnDoc{
-		Branding:            h.docSvc.GetBranding(ctx, tenantID),
+		Branding:            h.docSvc.GetBranding(ctx, tenantID, h.docSvc.WarehouseOutlet(ctx, tenantID, pr.WarehouseID)),
 		ReturnNumber:        pr.ReturnNumber,
 		Date:                pr.DateReturned.Format("02 January 2006"),
 		Currency:            currency,

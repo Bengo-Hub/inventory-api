@@ -122,7 +122,7 @@ func (h *InventoryExtrasHandler) IngredientUtilizationReportPDF(w http.ResponseW
 			Bars:  bars,
 		}},
 	}
-	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID))
+	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))
 
 	streamReportDoc(w, h.log, rep, format, "ingredient-utilization")
 }

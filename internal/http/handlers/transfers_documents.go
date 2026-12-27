@@ -98,7 +98,7 @@ func (h *TransferHandler) GenerateDocument(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "INVALID_TYPE", `type must be "transfer_order", "delivery_note", or "grn"`)
 		return
 	}
-	doc.Branding = h.docSvc.GetBranding(r.Context(), tenantID)
+	doc.Branding = h.docSvc.GetBranding(r.Context(), tenantID, h.docSvc.WarehouseOutlet(r.Context(), tenantID, &transfer.SourceWarehouse.ID))
 
 	var (
 		fileBytes []byte
