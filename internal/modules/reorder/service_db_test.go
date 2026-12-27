@@ -77,6 +77,35 @@ func TestSuggestAgainstDatabase(t *testing.T) {
 		t.Fatalf("nails = %+v", n)
 	}
 
+	// Flour is stocked in grams and bought in kilograms: 2 kg on order are 2,000 g, not 2.
+	unit := func(name, abbr string) uuid.UUID {
+		return client.Unit.Create().SetName(name).SetAbbreviation(abbr).SaveX(ctx).ID
+	}
+	gram, kilo := unit("Gram", "g"), unit("Kilogram", "kg")
+	flour := client.Item.Create().SetTenantID(tenant).SetSku("FLOUR").SetName("Flour").SetType(entitem.TypeINGREDIENT).
+		SetUnitID(gram).SaveX(ctx).ID
+	client.InventoryBalance.Create().SetTenantID(tenant).SetItemID(flour).SetWarehouseID(shop).SetOnHand(1000).SetAvailable(1000).
+		SetReorderLevel(5000).SetUnitOfMeasure("g").SetPreferredSupplierID(sup).SaveX(ctx)
+	client.PurchaseOrderLine.Create().SetPoID(po.ID).SetItemID(flour).SetUnitID(kilo).SetQuantityOrdered(2).
+		SetUnitPrice(150).SetTotalPrice(300).SaveX(ctx)
+	res, err = svc.Suggest(ctx, tenant, []uuid.UUID{shop}, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, s := range res.Suggestions {
+		if s.SKU != "FLOUR" {
+			continue
+		}
+		found = true
+		if s.OnOrder != 2000 || s.Suggested != 2000 || s.Unit != "g" || s.SupplierName != "Cement Co" {
+			t.Fatalf("flour = %+v", s)
+		}
+	}
+	if !found {
+		t.Fatalf("flour is missing: %+v", res.Suggestions)
+	}
+
 	// Every warehouse: Nakuru's cement sells 1 a day against 500 in stock, so it needs nothing.
 	all, err := svc.Suggest(ctx, tenant, nil, policy)
 	if err != nil {

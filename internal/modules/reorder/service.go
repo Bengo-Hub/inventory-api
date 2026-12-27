@@ -24,17 +24,22 @@ import (
 	"github.com/bengobox/inventory-service/internal/ent/predicate"
 	entpo "github.com/bengobox/inventory-service/internal/ent/purchaseorder"
 	entpoline "github.com/bengobox/inventory-service/internal/ent/purchaseorderline"
+	entsupplier "github.com/bengobox/inventory-service/internal/ent/supplier"
+	entunit "github.com/bengobox/inventory-service/internal/ent/unit"
+	"github.com/bengobox/inventory-service/internal/modules/stockcalc"
 	"github.com/bengobox/inventory-service/internal/modules/tenantconfig"
 )
 
 // MaxSuggestions bounds one response.
 const MaxSuggestions = 500
 
-// Suggestion is one item at one warehouse that needs ordering.
+// Suggestion is one item at one warehouse that needs ordering. Every quantity is in Unit, the item's
+// stock unit; suppliers are often ordered from in another one.
 type Suggestion struct {
 	ItemID       uuid.UUID  `json:"item_id"`
 	SKU          string     `json:"sku"`
 	Name         string     `json:"name"`
+	Unit         string     `json:"unit,omitempty"`
 	WarehouseID  uuid.UUID  `json:"warehouse_id"`
 	Available    float64    `json:"available"`
 	OnOrder      float64    `json:"on_order"`
@@ -44,6 +49,7 @@ type Suggestion struct {
 	Target       float64    `json:"target"`
 	Suggested    float64    `json:"suggested_quantity"`
 	SupplierID   *uuid.UUID `json:"preferred_supplier_id,omitempty"`
+	SupplierName string     `json:"preferred_supplier_name,omitempty"`
 }
 
 // Result is the list plus the policy it was computed with.
@@ -138,6 +144,10 @@ func (s *Service) Suggest(ctx context.Context, tenantID uuid.UUID, warehouseIDs 
 	if err != nil {
 		return nil, fmt.Errorf("reorder: open purchase orders: %w", err)
 	}
+	inStockUnit, err := s.stockUnitConverter(ctx, tenantID, lines)
+	if err != nil {
+		return nil, err
+	}
 	onOrder := map[key]float64{}
 	for _, l := range lines {
 		// A purchase order without a receiving warehouse cannot be counted against any location.
@@ -145,7 +155,7 @@ func (s *Service) Suggest(ctx context.Context, tenantID uuid.UUID, warehouseIDs 
 			continue
 		}
 		if open := l.QuantityOrdered - l.QuantityReceived - l.QuantityClosed; open > 0 {
-			onOrder[key{l.ItemID, *l.Edges.PurchaseOrder.WarehouseID}] += open
+			onOrder[key{l.ItemID, *l.Edges.PurchaseOrder.WarehouseID}] += inStockUnit(l, open)
 		}
 	}
 
@@ -162,10 +172,11 @@ func (s *Service) Suggest(ctx context.Context, tenantID uuid.UUID, warehouseIDs 
 		itemIDs = append(itemIDs, b.ItemID)
 	}
 
-	// 4. Names, skipping inactive items.
+	// 4. Names and stock units, skipping inactive items.
 	items, err := s.client.Item.Query().
 		Where(entitem.TenantID(tenantID), entitem.IDIn(itemIDs...)).
-		Select(entitem.FieldSku, entitem.FieldName, entitem.FieldIsActive).
+		WithUnits().
+		Select(entitem.FieldSku, entitem.FieldName, entitem.FieldIsActive, entitem.FieldUnitID).
 		All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reorder: items: %w", err)
@@ -181,13 +192,99 @@ func (s *Service) Suggest(ctx context.Context, tenantID uuid.UUID, warehouseIDs 
 			continue
 		}
 		sg.SKU, sg.Name = it.Sku, it.Name
+		if it.Edges.Units != nil {
+			sg.Unit = it.Edges.Units.Abbreviation
+		}
 		kept = append(kept, sg)
 	}
 	sortByUrgency(kept)
 	if len(kept) > MaxSuggestions {
 		kept = kept[:MaxSuggestions]
 	}
+	if err := s.nameSuppliers(ctx, tenantID, kept); err != nil {
+		return nil, err
+	}
 	return &Result{Policy: policy, Suggestions: kept}, nil
+}
+
+// stockUnitConverter returns a function that expresses a purchase order line's quantity in its
+// item's stock unit, by the same rule goods receipts use: 5 kg of flour stocked in grams are 5,000,
+// and a unit that cannot be converted counts as entered.
+func (s *Service) stockUnitConverter(ctx context.Context, tenantID uuid.UUID, lines []*ent.PurchaseOrderLine) (func(*ent.PurchaseOrderLine, float64) float64, error) {
+	var itemIDs, unitIDs []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	add := func(ids []uuid.UUID, id uuid.UUID) []uuid.UUID {
+		if seen[id] {
+			return ids
+		}
+		seen[id] = true
+		return append(ids, id)
+	}
+	for _, l := range lines {
+		if l.UnitID != nil {
+			itemIDs, unitIDs = add(itemIDs, l.ItemID), add(unitIDs, *l.UnitID)
+		}
+	}
+	itemByID, unitName := map[uuid.UUID]*ent.Item{}, map[uuid.UUID]string{}
+	if len(unitIDs) > 0 {
+		items, err := s.client.Item.Query().Where(entitem.TenantID(tenantID), entitem.IDIn(itemIDs...)).WithUnits().All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("reorder: items on order: %w", err)
+		}
+		for _, it := range items {
+			itemByID[it.ID] = it
+		}
+		lineUnits, err := s.client.Unit.Query().Where(entunit.IDIn(unitIDs...)).All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("reorder: units on order: %w", err)
+		}
+		for _, u := range lineUnits {
+			unitName[u.ID] = u.Abbreviation
+		}
+	}
+	return func(l *ent.PurchaseOrderLine, qty float64) float64 {
+		if l.UnitID == nil {
+			return qty
+		}
+		it := itemByID[l.ItemID]
+		if it == nil || (it.UnitID != nil && *it.UnitID == *l.UnitID) {
+			return qty
+		}
+		if converted, ok := stockcalc.ConvertToStockUnit(it, qty, unitName[*l.UnitID]); ok {
+			return converted
+		}
+		return qty
+	}, nil
+}
+
+// nameSuppliers fills in the preferred suppliers' names, so a buyer can start one order for each.
+func (s *Service) nameSuppliers(ctx context.Context, tenantID uuid.UUID, list []Suggestion) error {
+	var ids []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	for _, sg := range list {
+		if sg.SupplierID != nil && !seen[*sg.SupplierID] {
+			seen[*sg.SupplierID] = true
+			ids = append(ids, *sg.SupplierID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	suppliers, err := s.client.Supplier.Query().Where(entsupplier.TenantID(tenantID), entsupplier.IDIn(ids...)).
+		Select(entsupplier.FieldName).All(ctx)
+	if err != nil {
+		return fmt.Errorf("reorder: suppliers: %w", err)
+	}
+	name := make(map[uuid.UUID]string, len(suppliers))
+	for _, sup := range suppliers {
+		name[sup.ID] = sup.Name
+	}
+	for i := range list {
+		if list[i].SupplierID != nil {
+			list[i].SupplierName = name[*list[i].SupplierID]
+		}
+	}
+	return nil
 }
 
 // compute works out one item's need. The order covers lead time plus cover days at the daily
