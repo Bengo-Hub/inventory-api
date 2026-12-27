@@ -238,6 +238,6 @@ Common error codes:
 
 1. **Stock check on cart validation:** Call `POST /availability` with all SKUs in the cart. Flag items where `available < requested` for the customer.
 2. **Reserve on order placement:** Call `POST /reservations` with the order ID and item list. Store the `reservation.id` on the order record.
-3. **Consume on order completion:** Call `POST /reservations/{id}/consume`. This is the final deduction.
-4. **Release on cancellation:** Call `POST /reservations/{id}/release` with reason.
+3. **Deduct once on completion:** The till's sale deducts the goods of an order that has a copy at the till. For any other order call `POST /consumption` with the sold items.
+4. **Release the hold on completion and on cancellation:** Call `POST /reservations/{id}/release` with reason. Repeating the call is safe. An unknown hold answers 404 and a consumed one 409.
 5. **Idempotency:** Always send `idempotency_key` for reservations and consumption to handle retries safely.

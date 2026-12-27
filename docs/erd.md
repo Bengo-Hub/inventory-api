@@ -145,9 +145,11 @@ See `internal/modules/stock/service.go` (`RecordConsumption`, `AdjustStock`,
 ```
 1. ordering-backend POST /reservations  → inventory creates Reservation (available -= qty)
 2. Payment confirmed                    → ordering-backend marks order paid
-3. ordering-backend POST /reservations/{id}/consume → inventory creates Consumption (on_hand -= qty, reserved -= qty)
+3. Order finished                       → one deduction (on_hand -= qty, available -= qty):
+   ├── order has a copy at the till: pos.sale.finalized
+   ├── no till: ordering-backend POST /consumption
    └── If item is RECIPE: explode BOM, deduct each ingredient separately
-4. Order cancelled                      → ordering-backend POST /reservations/{id}/release (available += qty)
+4. Order finished or cancelled          → ordering-backend POST /reservations/{id}/release (available += qty, reserved -= qty)
 ```
 
 ---

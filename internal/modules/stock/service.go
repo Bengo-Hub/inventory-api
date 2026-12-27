@@ -2,6 +2,7 @@ package stock
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -1425,8 +1426,8 @@ func (s *Service) reserveIngredient(ctx context.Context, tx *ent.Tx, tenantID, w
 	reserveQty, fullyReserved := reservationHold(ing.Quantity, availableQty, oversell)
 	if reserveQty > 0 {
 		if _, uerr := tx.InventoryBalance.UpdateOne(bal).
-			SetAvailable(round4(bal.Available - reserveQty)).
-			SetReserved(round4(bal.Reserved + reserveQty)).
+			AddAvailable(-reserveQty). // added in the database: a sale of the same item may land right now
+			AddReserved(reserveQty).
 			Save(ctx); uerr != nil {
 			return 0, 0, false, false, fmt.Errorf("stock: update balance for sku=%s: %w", ing.SKU, uerr)
 		}
@@ -1768,30 +1769,50 @@ func (s *Service) ListReservations(ctx context.Context, tenantID uuid.UUID, filt
 	return result, total, nil
 }
 
-// ReleaseReservation releases a stock reservation, restoring available quantities.
+var (
+	// ErrReservationNotFound: the tenant has no hold with this id.
+	ErrReservationNotFound = errors.New("reservation not found")
+	// ErrReservationConsumed: the held goods have left stock, so there is nothing to give back.
+	ErrReservationConsumed = errors.New("reservation already consumed")
+)
+
+// ReleaseReservation gives the held quantities back. Releasing a hold twice changes nothing the second
+// time, so a caller may safely repeat the call after a timeout. It returns ErrReservationNotFound for
+// an unknown hold and ErrReservationConsumed for one whose goods have left.
 func (s *Service) ReleaseReservation(ctx context.Context, tenantID, reservationID uuid.UUID, reason string) error {
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return fmt.Errorf("stock: begin transaction: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
+	defer func() { _ = tx.Rollback() }() // no effect after the commit
 
-	resv, err := tx.Reservation.Query().
+	// Closing the hold first makes a repeated call that runs at the same moment wait for this one and
+	// then find nothing left to release.
+	closed, err := tx.Reservation.Update().
 		Where(
 			reservation.ID(reservationID),
 			reservation.TenantID(tenantID),
 			reservation.StatusIn("pending", "confirmed"),
 		).
-		Only(ctx)
+		SetStatus("released").
+		Save(ctx)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return fmt.Errorf("stock: reservation not found or already released")
-		}
+		return fmt.Errorf("stock: close reservation: %w", err)
+	}
+	resv, err := tx.Reservation.Query().
+		Where(reservation.ID(reservationID), reservation.TenantID(tenantID)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return ErrReservationNotFound
+	}
+	if err != nil {
 		return fmt.Errorf("stock: query reservation: %w", err)
+	}
+	if closed == 0 {
+		if resv.Status == "consumed" {
+			return ErrReservationConsumed
+		}
+		return nil // released before
 	}
 
 	whID := uuid.Nil
@@ -1825,20 +1846,21 @@ func (s *Service) ReleaseReservation(ctx context.Context, tenantID, reservationI
 			continue
 		}
 
-		_, err = tx.InventoryBalance.UpdateOne(bal).
-			SetAvailable(round4(bal.Available + ri.ReservedQty)).
-			SetReserved(max(0, bal.Reserved-ri.ReservedQty)).
+		// The till's sale of the same goods can land at the same moment, so the quantity is added in
+		// the database, never computed from the balance read above. Tidying it up afterwards is safe:
+		// the row stays locked until the commit.
+		bal, err = tx.InventoryBalance.UpdateOne(bal).
+			AddAvailable(ri.ReservedQty).
+			AddReserved(-ri.ReservedQty).
 			Save(ctx)
 		if err != nil {
 			return fmt.Errorf("stock: update balance for sku=%s: %w", ri.SKU, err)
 		}
-	}
-
-	_, err = tx.Reservation.UpdateOne(resv).
-		SetStatus("released").
-		Save(ctx)
-	if err != nil {
-		return fmt.Errorf("stock: update reservation status: %w", err)
+		if available, reserved := round4(bal.Available), round4(max(0, bal.Reserved)); available != bal.Available || reserved != bal.Reserved {
+			if err := tx.InventoryBalance.UpdateOne(bal).SetAvailable(available).SetReserved(reserved).Exec(ctx); err != nil {
+				return fmt.Errorf("stock: round balance for sku=%s: %w", ri.SKU, err)
+			}
+		}
 	}
 
 	s.writeOutboxEvent(ctx, tx, tenantID, reservationID, "inventory", "reservation.released", map[string]any{

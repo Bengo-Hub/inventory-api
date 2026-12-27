@@ -664,13 +664,17 @@ func (h *InventoryHandler) ReleaseReservation(w http.ResponseWriter, r *http.Req
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
 
-	if err := h.stockSvc.ReleaseReservation(r.Context(), tenantID, reservationID, req.Reason); err != nil {
+	switch err := h.stockSvc.ReleaseReservation(r.Context(), tenantID, reservationID, req.Reason); {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "released"})
+	case errors.Is(err, stock.ErrReservationNotFound):
+		writeError(w, http.StatusNotFound, "RESERVATION_NOT_FOUND", "Reservation not found")
+	case errors.Is(err, stock.ErrReservationConsumed):
+		writeError(w, http.StatusConflict, "RESERVATION_CONSUMED", "The reserved goods have already left stock")
+	default:
 		h.log.Error("release reservation failed", zap.Error(err))
-		writeError(w, http.StatusInternalServerError, "RELEASE_FAILED", err.Error())
-		return
+		writeError(w, http.StatusInternalServerError, "RELEASE_FAILED", "Failed to release the reservation")
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "released"})
 }
 
 // ConsumeReservation handles POST /v1/{tenant}/inventory/reservations/{reservationID}/consume

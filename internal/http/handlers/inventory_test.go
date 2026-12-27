@@ -586,6 +586,26 @@ func TestReleaseReservation_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
+// A closed or unknown hold is an answer, not a server failure: callers retry a 500.
+func TestReleaseReservation_NothingToRelease(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		{stock.ErrReservationNotFound, http.StatusNotFound},
+		{stock.ErrReservationConsumed, http.StatusConflict},
+		{fmt.Errorf("database away"), http.StatusInternalServerError},
+	} {
+		h := newTestHandler(t, &mockItemsSvc{}, &mockStockSvc{
+			releaseReservationFn: func(context.Context, uuid.UUID, uuid.UUID, string) error { return tc.err },
+		})
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/v1/%s/inventory/reservations/%s/release", testTenantID, testReservationID), nil)
+		w := httptest.NewRecorder()
+		newChiRouter(h).ServeHTTP(w, req)
+		assert.Equal(t, tc.want, w.Code, tc.err.Error())
+	}
+}
+
 func TestConsumeReservation_Success(t *testing.T) {
 	stockMock := &mockStockSvc{
 		consumeReservationFn: func(_ context.Context, _, _ uuid.UUID) (*stock.ConsumeReservationResponse, error) {

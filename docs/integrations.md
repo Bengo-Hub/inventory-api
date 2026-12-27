@@ -57,11 +57,12 @@ This document provides detailed integration information for all external service
 **REST API Usage**:
 - `GET /v1/{tenant}/inventory/items/{sku}` - Get stock availability
 - `POST /v1/{tenant}/inventory/reservations` - Reserve stock for order
-- `GET /v1/{tenant}/inventory/recipes/{id}` - Get recipe details
+- `POST /v1/{tenant}/inventory/reservations/{id}/release` - Give a hold back (safe to repeat; 404 for an unknown hold, 409 once its goods have left)
+- `POST /v1/{tenant}/inventory/consumption` - Deduct the goods of an order that never reached a till
 
-**Events Consumed** (✅ wired via NATS JetStream):
-- `ordering.order.completed` → auto-consume reservation
-- `ordering.order.cancelled` → auto-release reservation
+**One online order, one deduction** (2026-12-28): the hold only keeps the goods from being sold twice. When the order has a copy at the till, the till's sale (`pos.sale.finalized`) takes the goods and ordering-backend releases the hold. Without a till, ordering-backend sends the sold items to `/consumption` and then releases the hold. It no longer calls `/reservations/{id}/consume`.
+
+**Events Consumed**: `ordering.order.payment_confirmed` (event tickets only). Holds are released by the REST call above, not by an event.
 
 (The `ordering.return.approved` consumer was removed on 2026-10-02: ordering-backend never
 publishes that subject. Add a consumer again only when ordering ships returns.)

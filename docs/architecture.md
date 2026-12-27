@@ -398,12 +398,12 @@ tenant default.
    - Transactionally: checks balance, decrements available, increments reserved
    - Returns reservation with per-item fulfillment status
 3. Order progresses to completed
-4. ordering-backend calls POST /v1/{tenant}/inventory/reservations/{id}/consume
-   - Transactionally: decrements on_hand, decrements reserved
-   - Marks reservation as "consumed"
-5. If order is cancelled:
+4. The goods leave stock once:
+   - Order with a copy at the till: the till's sale (pos.sale.finalized) deducts them
+   - Order without a till: ordering-backend calls POST /v1/{tenant}/inventory/consumption
+5. When the order is finished or cancelled:
    - POST /v1/{tenant}/inventory/reservations/{id}/release
-   - Restores available quantities
+   - Restores available, decrements reserved; repeating the call changes nothing
 ```
 
 ---
