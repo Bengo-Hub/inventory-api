@@ -104,10 +104,11 @@ func (h *InventoryExtrasHandler) GenerateRequisitionPDF(w http.ResponseWriter, r
 	}
 	doc.PreparedBy = doc.RequesterName
 	// Approved By is captured only when the requisition actually passed approval, so a draft
-	// never shows an empty approver slot.
-	// The PDF prints the approver's signature as kept at approval.
+	// never shows an empty approver slot. It stays on the document once the goods are ordered or
+	// issued. The PDF prints the approver's signature as kept at approval.
+	approved := rq.Status == entreq.StatusApproved || rq.Status == entreq.StatusOrdered || rq.Status == entreq.StatusCompleted
 	doc.ApprovedBy, doc.ApprovedBySignature = h.documentApprover(ctx, tenantID, "requisition", rq.ID,
-		rq.Status == entreq.StatusApproved, format == "pdf")
+		approved, format == "pdf")
 
 	var fileBytes []byte
 	var err error
@@ -133,7 +134,7 @@ func (h *InventoryExtrasHandler) outletWarehouseName(ctx context.Context, tenant
 		return ""
 	}
 	if wh, e := h.orm.Warehouse.Query().
-		Where(entwarehouse.TenantID(tenantID), entwarehouse.OutletIDEQ(*outletID)).
+		Where(entwarehouse.TenantID(tenantID), warehouseOfBranch(*outletID)).
 		First(ctx); e == nil {
 		return wh.Name
 	}

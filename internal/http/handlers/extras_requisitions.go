@@ -17,10 +17,14 @@ import (
 	events "github.com/Bengo-Hub/shared-events"
 	"github.com/bengobox/inventory-service/internal/ent"
 	entapproval "github.com/bengobox/inventory-service/internal/ent/approvalrequest"
+	entitem "github.com/bengobox/inventory-service/internal/ent/item"
 	entreq "github.com/bengobox/inventory-service/internal/ent/requisition"
 	entreqline "github.com/bengobox/inventory-service/internal/ent/requisitionline"
+	entsupplier "github.com/bengobox/inventory-service/internal/ent/supplier"
+	entwarehouse "github.com/bengobox/inventory-service/internal/ent/warehouse"
 	"github.com/bengobox/inventory-service/internal/modules/approvals"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
+	"github.com/bengobox/inventory-service/internal/modules/units"
 )
 
 // ─── Requisitions (procurement) ─────────────────────────────────────────────
@@ -68,6 +72,12 @@ type requisitionLineDTO struct {
 	ServiceDescription   string     `json:"service_description,omitempty"`
 	ExpectedDeliverables string     `json:"expected_deliverables,omitempty"`
 	Duration             string     `json:"duration,omitempty"`
+	ApprovedQuantity     *float64   `json:"approved_quantity,omitempty"`
+	// Filled when one requisition is read.
+	ItemName string `json:"item_name,omitempty"`
+	ItemSKU  string `json:"item_sku,omitempty"`
+	// Fulfilment is "issued" (left stock), "ordered" (on a purchase order) or empty (still open).
+	Fulfilment string `json:"fulfilment,omitempty"`
 }
 
 type requisitionDTO struct {
@@ -79,6 +89,7 @@ type requisitionDTO struct {
 	Status          string               `json:"status"`
 	Notes           string               `json:"notes"`
 	OutletID        *uuid.UUID           `json:"outlet_id"`
+	ProjectID       *uuid.UUID           `json:"project_id,omitempty"`
 	RequiredByDate  *time.Time           `json:"required_by_date"`
 	Lines           []requisitionLineDTO `json:"lines,omitempty"`
 	CreatedAt       time.Time            `json:"created_at"`
@@ -94,6 +105,7 @@ func requisitionToDTO(rq *ent.Requisition, lines []*ent.RequisitionLine) requisi
 		Status:          string(rq.Status),
 		Notes:           rq.Notes,
 		OutletID:        rq.OutletID,
+		ProjectID:       rq.ProjectID,
 		RequiredByDate:  rq.RequiredByDate,
 		CreatedAt:       rq.CreatedAt,
 	}
@@ -110,6 +122,7 @@ func requisitionToDTO(rq *ent.Requisition, lines []*ent.RequisitionLine) requisi
 			ServiceDescription:   l.ServiceDescription,
 			ExpectedDeliverables: l.ExpectedDeliverables,
 			Duration:             l.Duration,
+			ApprovedQuantity:     l.ApprovedQuantity,
 		}
 		if l.EstimatedPrice != nil {
 			ld.EstimatedPrice = l.EstimatedPrice
@@ -231,10 +244,36 @@ func (h *InventoryExtrasHandler) GetRequisition(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	lines, _ := h.orm.RequisitionLine.Query().
-		Where(entreqline.RequisitionID(rq.ID), entreqline.TenantID(tenantID)).
-		All(r.Context())
-	writeJSON(w, http.StatusOK, requisitionToDTO(rq, lines))
+	fail := func(err error) {
+		h.log.Error("get requisition", zap.String("requisition_id", rq.ID.String()), zap.Error(err))
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to load the requisition")
+	}
+	lines, err := requisitionLines(r.Context(), h.orm, rq)
+	if err != nil {
+		fail(err)
+		return
+	}
+	items, err := h.requisitionItems(r.Context(), tenantID, lines)
+	if err != nil {
+		fail(err)
+		return
+	}
+	done, err := requisitionFulfilment(r.Context(), h.orm, rq, lines)
+	if err != nil {
+		fail(err)
+		return
+	}
+	dto := requisitionToDTO(rq, lines)
+	for i, l := range lines {
+		dto.Lines[i].Fulfilment = string(done[l.ID])
+		if l.ItemID == nil {
+			continue
+		}
+		if it := items[*l.ItemID]; it != nil {
+			dto.Lines[i].ItemName, dto.Lines[i].ItemSKU = it.Name, it.Sku
+		}
+	}
+	writeJSON(w, http.StatusOK, dto)
 }
 
 // CreateRequisition handles POST /inventory/requisitions.
@@ -260,13 +299,54 @@ func (h *InventoryExtrasHandler) CreateRequisition(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "Invalid request body")
 		return
 	}
+	itemIDs := make([]uuid.UUID, 0, len(req.Lines))
+	for i, l := range req.Lines {
+		if l.Quantity <= 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_QUANTITY", fmt.Sprintf("Line %d needs a quantity above zero", i+1))
+			return
+		}
+		if l.ItemID != nil {
+			itemIDs = append(itemIDs, *l.ItemID)
+		}
+	}
+	// A line without a price is estimated at the item's cost. The approval rules compare this
+	// total with their minimum amount and the purchase order starts from it, so leaving it at
+	// zero would let any stock request pass unapproved.
+	prices, err := h.itemUnitCosts(r.Context(), tenantID, itemIDs)
+	if err != nil {
+		h.log.Error("create requisition: load items", zap.Error(err))
+		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create requisition")
+		return
+	}
+	for i, l := range req.Lines {
+		if l.ItemID == nil {
+			continue
+		}
+		if _, known := prices[*l.ItemID]; !known {
+			writeError(w, http.StatusBadRequest, "INVALID_ITEM", fmt.Sprintf("The item on line %d was not found", i+1))
+			return
+		}
+	}
+
 	ref := "REQ-" + strings.ToUpper(uuid.New().String()[:8])
 	if h.docSvc != nil {
 		if n, e := h.docSvc.Seq().GenerateNumber(r.Context(), tenantID, documents.DocTypeRequisition); e == nil && n != "" {
 			ref = n
 		}
 	}
-	create := h.orm.Requisition.Create().
+	fail := func(step string, err error) {
+		h.log.Error("create requisition: "+step, zap.Error(err))
+		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create requisition")
+	}
+	// The requisition and all its lines are saved together: a request must never go to approval
+	// with a line missing.
+	tx, err := h.orm.Tx(r.Context())
+	if err != nil {
+		fail("begin", err)
+		return
+	}
+	defer func() { _ = tx.Rollback() }() // no-op once committed
+	create := tx.Requisition.Create().
 		SetTenantID(tenantID).
 		SetReferenceNumber(ref).
 		SetPurpose(req.Purpose).
@@ -291,12 +371,14 @@ func (h *InventoryExtrasHandler) CreateRequisition(w http.ResponseWriter, r *htt
 	}
 	rq, err := create.Save(r.Context())
 	if err != nil {
-		h.log.Error("create requisition failed", zap.Error(err))
-		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create requisition")
+		fail("save", err)
 		return
 	}
 	for _, l := range req.Lines {
-		lc := h.orm.RequisitionLine.Create().
+		if l.EstimatedPrice <= 0 && l.ItemID != nil {
+			l.EstimatedPrice = prices[*l.ItemID]
+		}
+		lc := tx.RequisitionLine.Create().
 			SetTenantID(tenantID).
 			SetRequisitionID(rq.ID).
 			SetQuantity(l.Quantity).
@@ -329,15 +411,52 @@ func (h *InventoryExtrasHandler) CreateRequisition(w http.ResponseWriter, r *htt
 		if l.Duration != "" {
 			lc = lc.SetDuration(l.Duration)
 		}
-		if _, err := lc.Save(r.Context()); err != nil {
-			h.log.Warn("create requisition line failed", zap.Error(err))
+		if err := lc.Exec(r.Context()); err != nil {
+			fail("save line", err)
+			return
 		}
 	}
-	h.publishOutbox(r.Context(), tenantID, "requisition", rq.ID, "inventory.requisition.created", map[string]any{
+	if err := createOutboxEvent(r.Context(), tx.Client(), tenantID, "requisition", rq.ID, "inventory.requisition.created", map[string]any{
 		"id": rq.ID, "reference_number": rq.ReferenceNumber, "status": rq.Status, "request_type": rq.RequestType,
-	})
-	lines, _ := h.orm.RequisitionLine.Query().Where(entreqline.RequisitionID(rq.ID)).All(r.Context())
+	}); err != nil {
+		fail("write event", err)
+		return
+	}
+	lines, err := requisitionLines(r.Context(), tx.Client(), rq)
+	if err != nil {
+		fail("read lines", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		fail("commit", err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, requisitionToDTO(rq, lines))
+}
+
+// itemUnitCosts returns the cost per stock unit of the tenant's items, by id; an item without a
+// cost is present with 0, an unknown one is absent.
+func (h *InventoryExtrasHandler) itemUnitCosts(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]float64, error) {
+	out := make(map[uuid.UUID]float64, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := h.orm.Item.Query().Where(entitem.TenantID(tenantID), entitem.IDIn(ids...)).WithUnits().All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range rows {
+		cost := 0.0
+		if it.CostPrice != nil {
+			unit := ""
+			if it.Edges.Units != nil {
+				unit = it.Edges.Units.Abbreviation
+			}
+			cost = units.CostPerBaseUnit(*it.CostPrice, it.PurchasePrice, it.PurchasePackSize, it.YieldPct, unit)
+		}
+		out[it.ID] = cost
+	}
+	return out, nil
 }
 
 // SubmitRequisition handles POST /inventory/requisitions/{reqID}/submit.
@@ -486,9 +605,23 @@ func (h *InventoryExtrasHandler) transitionRequisition(w http.ResponseWriter, r 
 	if !ok {
 		return
 	}
-	updated, err := h.orm.Requisition.UpdateOneID(rq.ID).SetStatus(status).Save(r.Context())
+	// Only a request still waiting for a decision can be reviewed, approved or rejected. Without
+	// this an ordered or issued requisition could be approved again and ordered a second time.
+	n, err := h.orm.Requisition.Update().
+		Where(entreq.ID(rq.ID), entreq.TenantID(tenantID), entreq.StatusIn(entreq.StatusSubmitted, entreq.StatusProcurementReview)).
+		SetStatus(status).Save(r.Context())
 	if err != nil {
+		h.log.Error("requisition status change failed", zap.String("requisition_id", rq.ID.String()), zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "UPDATE_FAILED", "Failed to update requisition")
+		return
+	}
+	if n == 0 {
+		writeError(w, http.StatusConflict, "INVALID_STATUS", "Only a submitted requisition can be reviewed, approved or rejected")
+		return
+	}
+	updated, err := h.orm.Requisition.Get(r.Context(), rq.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to reload requisition")
 		return
 	}
 	h.publishOutbox(r.Context(), tenantID, "requisition", updated.ID, eventType, map[string]any{
@@ -509,7 +642,8 @@ func (h *InventoryExtrasHandler) transitionRequisition(w http.ResponseWriter, r 
 	writeJSON(w, http.StatusOK, requisitionToDTO(updated, nil))
 }
 
-// ConvertRequisitionToPO creates a PurchaseOrder (+ lines) from an approved requisition's inventory lines.
+// ConvertRequisitionToPO creates a PurchaseOrder (+ lines) from the open lines of an approved
+// requisition: catalogue items, external goods linked to an item, and services.
 //
 //	@Summary      Convert a requisition into a purchase order
 //	@Tags         Procurement
@@ -529,11 +663,15 @@ func (h *InventoryExtrasHandler) ConvertRequisitionToPO(w http.ResponseWriter, r
 		return
 	}
 
-	// Approval already auto-raises the PO(s); block a second conversion so lines aren't
-	// double-ordered. Manual conversion remains the fallback when auto couldn't resolve a
-	// supplier/warehouse (status stays "approved").
+	// Approval already auto-raises the PO(s) for lines with a known supplier. Ordering by hand is
+	// for what is left, while the requisition is still approved; orderRequisition skips lines that
+	// were already issued or ordered.
 	if rq.Status == entreq.StatusOrdered {
 		writeError(w, http.StatusConflict, "ALREADY_ORDERED", "This requisition has already been converted to a purchase order")
+		return
+	}
+	if rq.Status != entreq.StatusApproved {
+		writeError(w, http.StatusConflict, "NOT_APPROVED", "Only an approved requisition can be ordered")
 		return
 	}
 
@@ -541,41 +679,16 @@ func (h *InventoryExtrasHandler) ConvertRequisitionToPO(w http.ResponseWriter, r
 	// ServiceDelivery record per service line (the procurement counterpart for
 	// consultancy/labour). No supplier/warehouse body is required.
 	if rq.RequestType == entreq.RequestTypeService {
-		svcLines, _ := h.orm.RequisitionLine.Query().
-			Where(entreqline.RequisitionID(rq.ID), entreqline.ItemTypeEQ(entreqline.ItemTypeService)).
-			All(r.Context())
-		created := 0
-		for _, l := range svcLines {
-			// Service cost = estimated unit price × quantity (services aren't stocked; this is the payable).
-			amount := 0.0
-			if l.EstimatedPrice != nil {
-				amount = *l.EstimatedPrice * float64(l.Quantity)
-			}
-			c := h.orm.ServiceDelivery.Create().SetTenantID(tenantID).
-				SetRequisitionLineID(l.ID).SetDeliverables(l.ExpectedDeliverables).SetAmount(amount)
-			if l.SupplierID != nil {
-				c = c.SetProviderID(*l.SupplierID)
-			}
-			sd, err := c.Save(r.Context())
-			if err != nil {
-				h.log.Warn("convert requisition: create service delivery failed", zap.Error(err))
-				continue
-			}
-			created++
-			// Treasury posts a payable/expense for the service when an amount + provider are known.
-			if amount > 0 && l.SupplierID != nil {
-				h.publishOutbox(r.Context(), tenantID, "service_delivery", sd.ID, "inventory.service_delivery.created", map[string]any{
-					"tenant_id": tenantID, "service_delivery_id": sd.ID.String(),
-					"requisition_id": rq.ID.String(), "reference_number": rq.ReferenceNumber,
-					"supplier_id": l.SupplierID.String(), "amount": amount, "currency": "KES",
-					"description": l.ServiceDescription,
-				})
-			}
+		created, locked, err := h.convertServiceRequisition(r.Context(), tenantID, rq)
+		if err != nil {
+			h.log.Error("convert requisition: create service deliveries", zap.String("requisition_id", rq.ID.String()), zap.Error(err))
+			writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create the service deliveries")
+			return
 		}
-		_, _ = h.orm.Requisition.UpdateOneID(rq.ID).SetStatus(entreq.StatusOrdered).Save(r.Context())
-		h.publishOutbox(r.Context(), tenantID, "requisition", rq.ID, "inventory.requisition.ordered", map[string]any{
-			"id": rq.ID, "reference_number": rq.ReferenceNumber, "service_deliveries": created,
-		})
+		if !locked {
+			writeError(w, http.StatusConflict, "ALREADY_ORDERED", "This requisition has already been ordered")
+			return
+		}
 		writeJSON(w, http.StatusCreated, map[string]any{"requisition_id": rq.ID, "service_deliveries_created": created})
 		return
 	}
@@ -595,67 +708,115 @@ func (h *InventoryExtrasHandler) ConvertRequisitionToPO(w http.ResponseWriter, r
 		writeError(w, http.StatusBadRequest, "MISSING_FIELDS", "supplier_id and warehouse_id are required")
 		return
 	}
-	lines, _ := h.orm.RequisitionLine.Query().
-		Where(entreqline.RequisitionID(rq.ID), entreqline.ItemTypeEQ(entreqline.ItemTypeInventory)).
-		All(r.Context())
-	if len(lines) == 0 {
-		writeError(w, http.StatusBadRequest, "NO_LINES", "Requisition has no inventory lines to order")
+	ctx := r.Context()
+	if ok, err := h.orm.Supplier.Query().Where(entsupplier.ID(body.SupplierID), entsupplier.TenantID(tenantID)).Exist(ctx); err != nil || !ok {
+		writeError(w, http.StatusBadRequest, "INVALID_SUPPLIER", "Supplier not found")
 		return
 	}
-	poNumber := "PO-" + strings.ToUpper(uuid.New().String()[:8])
-	if h.docSvc != nil {
-		if n, e := h.docSvc.Seq().GenerateNumber(r.Context(), tenantID, documents.DocTypePurchaseOrder); e == nil && n != "" {
-			poNumber = n
+	if ok, err := h.orm.Warehouse.Query().Where(entwarehouse.ID(body.WarehouseID), entwarehouse.TenantID(tenantID)).Exist(ctx); err != nil || !ok {
+		writeError(w, http.StatusBadRequest, "INVALID_WAREHOUSE", "Warehouse not found")
+		return
+	}
+	lines, err := requisitionLines(ctx, h.orm, rq)
+	if err != nil {
+		h.log.Error("convert requisition: load lines", zap.Error(err))
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to load the requisition lines")
+		return
+	}
+	in := requisitionPO{
+		supplierID: body.SupplierID, warehouseID: body.WarehouseID, currency: body.Currency,
+		payTermDays: body.PayTermDays, shipping: body.AdditionalShippingCharges,
+		notes: fmt.Sprintf("From requisition %s", rq.ReferenceNumber),
+	}
+	if in.currency == "" {
+		in.currency = "KES"
+	}
+	if uid, ok := actingUserID(r); ok {
+		in.createdBy = uid
+	}
+	for _, l := range lines {
+		if itemID, ok := h.resolveLineItemID(ctx, tenantID, l); ok {
+			in.lines = append(in.lines, requisitionPOLine{line: l, itemID: itemID})
 		}
 	}
-	currency := body.Currency
-	if currency == "" {
-		currency = "KES"
+	if len(in.lines) == 0 {
+		writeError(w, http.StatusBadRequest, "NO_LINES", "No line of this requisition is linked to an item, so there is nothing to order")
+		return
 	}
-	var total float64
-	po, err := h.orm.PurchaseOrder.Create().
-		SetTenantID(tenantID).
-		SetSupplierID(body.SupplierID).
-		SetWarehouseID(body.WarehouseID).
-		SetPoNumber(poNumber).
-		SetCurrency(currency).
-		SetRequisitionID(rq.ID).
-		SetNillableProjectID(rq.ProjectID). // inherit the project so treasury attributes the cost
-		SetNillablePayTermDays(body.PayTermDays).
-		SetAdditionalShippingCharges(body.AdditionalShippingCharges).
-		SetNotes(fmt.Sprintf("From requisition %s", rq.ReferenceNumber)).
-		Save(r.Context())
+	created, left, err := h.orderRequisition(ctx, tenantID, rq, []requisitionPO{in})
 	if err != nil {
-		h.log.Error("convert requisition: create PO failed", zap.Error(err))
+		h.log.Error("convert requisition: create purchase order", zap.String("requisition_id", rq.ID.String()), zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create purchase order")
 		return
 	}
+	if len(created) == 0 {
+		writeError(w, http.StatusConflict, "ALREADY_ORDERED", "Every line of this requisition has already been issued or ordered")
+		return
+	}
+	po := created[0]
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"purchase_order_id": po.ID, "po_number": po.PoNumber, "total_amount": po.TotalAmount, "lines_left": left,
+	})
+}
+
+// convertServiceRequisition creates one service delivery per service line and marks the
+// requisition ordered, all or nothing.
+func (h *InventoryExtrasHandler) convertServiceRequisition(ctx context.Context, tenantID uuid.UUID, rq *ent.Requisition) (created int, locked bool, err error) {
+	tx, err := h.orm.Tx(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }() // no-op once committed
+	if locked, err = lockApprovedRequisition(ctx, tx, rq); err != nil || !locked {
+		return 0, locked, err
+	}
+	lines, err := requisitionLines(ctx, tx.Client(), rq)
+	if err != nil {
+		return 0, true, err
+	}
+	// A service line with a supplier went on a purchase order when the request was approved.
+	done, err := requisitionFulfilment(ctx, tx.Client(), rq, lines)
+	if err != nil {
+		return 0, true, err
+	}
 	for _, l := range lines {
-		if l.ItemID == nil {
+		if l.ItemType != entreqline.ItemTypeService || done[l.ID] != lineOpen {
 			continue
 		}
-		var price float64
+		// Service cost = estimated unit price x quantity (services aren't stocked; this is the payable).
+		amount := 0.0
 		if l.EstimatedPrice != nil {
-			price = *l.EstimatedPrice
+			amount = roundDecimal(*l.EstimatedPrice * requisitionLineQty(l))
 		}
-		lineTotal := price * float64(l.Quantity)
-		total += lineTotal
-		if _, err := h.orm.PurchaseOrderLine.Create().
-			SetPoID(po.ID).
-			SetItemID(*l.ItemID).
-			SetQuantityOrdered(l.Quantity).
-			SetUnitPrice(price).
-			SetTotalPrice(lineTotal).
-			Save(r.Context()); err != nil {
-			h.log.Warn("convert requisition: create PO line failed", zap.Error(err))
+		sd, err := tx.ServiceDelivery.Create().SetTenantID(tenantID).
+			SetRequisitionLineID(l.ID).SetDeliverables(l.ExpectedDeliverables).SetAmount(amount).
+			SetNillableProviderID(l.SupplierID).
+			Save(ctx)
+		if err != nil {
+			return 0, true, err
+		}
+		created++
+		// Treasury posts a payable/expense for the service when an amount + provider are known.
+		if amount > 0 && l.SupplierID != nil {
+			if err := createOutboxEvent(ctx, tx.Client(), tenantID, "service_delivery", sd.ID, "inventory.service_delivery.created", map[string]any{
+				"tenant_id": tenantID, "service_delivery_id": sd.ID.String(),
+				"requisition_id": rq.ID.String(), "reference_number": rq.ReferenceNumber,
+				"supplier_id": l.SupplierID.String(), "amount": amount, "currency": "KES",
+				"description": l.ServiceDescription,
+			}); err != nil {
+				return 0, true, err
+			}
 		}
 	}
-	po, _ = h.orm.PurchaseOrder.UpdateOneID(po.ID).SetTotalAmount(total).Save(r.Context())
-	_, _ = h.orm.Requisition.UpdateOneID(rq.ID).SetStatus(entreq.StatusOrdered).Save(r.Context())
-	h.publishOutbox(r.Context(), tenantID, "purchase_order", po.ID, "inventory.purchase_order.created", map[string]any{
-		"id": po.ID, "po_number": po.PoNumber, "supplier_id": body.SupplierID, "total_amount": total, "from_requisition_id": rq.ID,
-	})
-	writeJSON(w, http.StatusCreated, map[string]any{"purchase_order_id": po.ID, "po_number": po.PoNumber, "total_amount": total})
+	if err := tx.Requisition.UpdateOneID(rq.ID).SetStatus(entreq.StatusOrdered).Exec(ctx); err != nil {
+		return 0, true, err
+	}
+	if err := createOutboxEvent(ctx, tx.Client(), tenantID, "requisition", rq.ID, "inventory.requisition.ordered", map[string]any{
+		"id": rq.ID, "reference_number": rq.ReferenceNumber, "service_deliveries": created,
+	}); err != nil {
+		return 0, true, err
+	}
+	return created, true, tx.Commit()
 }
 
 func (h *InventoryExtrasHandler) loadRequisition(w http.ResponseWriter, r *http.Request) (uuid.UUID, *ent.Requisition, bool) {

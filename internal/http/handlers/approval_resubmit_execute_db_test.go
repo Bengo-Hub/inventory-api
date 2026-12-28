@@ -85,6 +85,7 @@ func newGatedEnv(t *testing.T) *gatedEnv {
 	pass := func(string) func(http.Handler) http.Handler { return func(n http.Handler) http.Handler { return n } }
 	h.registerApprovalRoutes(r, pass)
 	h.registerPurchaseReturnRoutes(r, pass, "add", "change")
+	h.registerRequisitionRoutes(r, pass, "add", "change")
 	r.Post("/inventory/contracts/{contractID}/activate", h.ActivateContract)
 	r.Post("/inventory/rfqs/{rfqID}/award", h.AwardRFQ)
 	r.Post("/inventory/production-batches/{batchID}/start", h.StartProductionBatch)
