@@ -71,7 +71,7 @@ func TestSupplierArchiveRestoreAndRoundTrip(t *testing.T) {
 		t.Fatalf("restore = %d", code)
 	}
 	got := client.Supplier.GetX(ctx, s.ID)
-	if !got.IsActive || got.ContactPhone != "0711000000" || got.MpesaPhone != "254700000001" ||
+	if !got.IsActive || got.ContactPhone != "+254711000000" || got.MpesaPhone != "254700000001" ||
 		got.MpesaBusinessName != "PIONEER" || got.SwiftBic != "KCBLKENX" || got.Name != "Pioneer Holdings" {
 		t.Fatalf("after round-trip edit: %+v", got)
 	}
