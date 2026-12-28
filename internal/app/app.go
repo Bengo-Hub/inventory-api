@@ -331,6 +331,7 @@ func New(ctx context.Context) (*App, error) {
 	transferHandler := handlers.NewTransferHandler(log, transferSvc, rbacService, approvals.NewService(ormClient))
 	inventoryExtrasHandler := handlers.NewInventoryExtrasHandler(log, ormClient, rbacService)
 	inventoryExtrasHandler.SetMedia(mediaStore)
+	inventoryExtrasHandler.SetProjectsLookup(cfg.Services.ProjectsURL, cacheAside)
 	// Approver signatures: auth-api owns each user's saved signature; an approval keeps a fixed
 	// copy in this service's private object storage and documents print it.
 	approvalSignatures := signatures.New(

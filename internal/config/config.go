@@ -115,6 +115,8 @@ type ServicesConfig struct {
 	// MarketflowURL is the marketflow-api base URL, the CRM that owns customer identity. The
 	// stock-history ledger reads a linked buyer's name from it (S2S, INTERNAL_SERVICE_KEY).
 	MarketflowURL string `envconfig:"MARKETFLOW_API_URL" default:"http://marketflow-api.marketflow.svc.cluster.local:4000"`
+	// ProjectsURL is the projects-api base URL, which owns the projects the requisition form offers.
+	ProjectsURL string `envconfig:"PROJECTS_API_URL" default:"http://projects-api.projects.svc.cluster.local:4000"`
 }
 
 type AuthConfig struct {

@@ -18,6 +18,8 @@ Review, approve and reject answer 409 from any other status, so an ordered or is
 
 `outlet_id` is the branch the goods are for: the outlet's id, or the warehouse's own id when that warehouse is shared and belongs to no outlet. Purchase orders are delivered to that branch's warehouse, else to the tenant's default one.
 
+`project_id` is optional and puts the cost on a project. `GET /inventory/lookups/projects` lists the tenant's projects for the form. It reads them from projects-api (`PROJECTS_API_URL`) with the caller's own token and keeps them for a minute per user, because projects-api shows a member only their own projects. When projects-api does not answer it returns 502, and the form still works without a project.
+
 ## What approval does by itself
 
 Approval raises one draft purchase order per supplier for every line whose supplier is known (the line's own, else the item's preferred supplier). Lines without a supplier stay open and the requisition stays `approved`, so staff can order or issue them.

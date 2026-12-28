@@ -174,6 +174,7 @@ func createOutboxEvent(ctx context.Context, c *ent.Client, tenantID uuid.UUID, a
 func (h *InventoryExtrasHandler) registerRequisitionRoutes(r chi.Router, perm func(string) func(http.Handler) http.Handler, add, change string) {
 	featGate := authclient.RequireFeatureCode("requisitions")
 	r.Get("/inventory/requisitions", h.ListRequisitions)
+	r.Get("/inventory/lookups/projects", h.ListProjectOptions)
 	r.Get("/inventory/requisitions/{reqID}", h.GetRequisition)
 	r.Get("/inventory/requisitions/{reqID}/pdf", h.GenerateRequisitionPDF)
 	r.With(featGate, perm(add)).Post("/inventory/requisitions", h.CreateRequisition)

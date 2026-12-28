@@ -64,6 +64,8 @@ type InventoryExtrasHandler struct {
 	signatures *signatures.Service
 	// recap serves the Year in Review routes when set (recap.go).
 	recap *yearrecap.Service
+	// projects lists projects-api's projects for the requisition form (projects_lookup.go).
+	projects *projectsLookup
 }
 
 // recipeRecoster is recipes.Service's background cascade (see RecostAfterCommit).
