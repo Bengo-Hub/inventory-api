@@ -230,6 +230,16 @@ asks without `not_for_sale=exclude`, so ingredients and recipes stay registrable
 **Events Published**:
 - `inventory.cost.allocated` - Cost allocation event
 - `inventory.usage.metered` - Usage tracking for billing
+- `inventory.asset.created`, `inventory.asset.depreciation_due`, `inventory.asset.disposed` - fixed assets for the ledger; every payload names its `tenant_id` (`docs/fixed-assets.md`)
+
+### ERP Service (HR)
+
+**Integration Type**: REST API, service to service (`X-API-Key: INTERNAL_SERVICE_KEY`, `X-Tenant-ID`)
+
+- Out: `GET {ERP_SERVICE_URL}/api/v1/hrm/employees/lookup?q=|ids=` for the holder of a fixed asset, only when the plan has `hr_management`. Names are never stored here.
+- In: erp-api reads `GET /v1/{tenant}/inventory/assets?custodian_id=&in_use=true` for the employee page, the exit clearance list and My Dashboard.
+
+See `docs/fixed-assets.md`.
 
 ### Notifications Service
 

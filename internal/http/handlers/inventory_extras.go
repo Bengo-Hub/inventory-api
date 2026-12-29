@@ -66,6 +66,8 @@ type InventoryExtrasHandler struct {
 	recap *yearrecap.Service
 	// projects lists projects-api's projects for the requisition form (projects_lookup.go).
 	projects *projectsLookup
+	// employees names the people who hold assets, from erp-api (asset_custody.go).
+	employees *employeesLookup
 }
 
 // recipeRecoster is recipes.Service's background cascade (see RecostAfterCommit).

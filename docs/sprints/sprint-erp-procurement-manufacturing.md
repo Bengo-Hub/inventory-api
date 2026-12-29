@@ -29,7 +29,7 @@ Frontend (inventory-ui, `master`): requisition type-gating form; asset detail + 
 - [ ] erd.md/integrations.md/architecture.md detail for the new entities.
 - [x] inventory-ui pages (procurement/manufacturing/assets) — shipped 2026-06-04.
 - [x] treasury: consume `inventory.asset.depreciation_due` → FixedAssetDepreciation + GL — already implemented (treasury `internal/modules/assets`). Inventory now sends `period`+`currency`.
-- [ ] Depreciation **close-loop**: treasury emit `treasury.asset.depreciation_posted` → inventory consumer updates `accumulated_depreciation`/`book_value`; + monthly scheduled `depreciation_due` run.
+- [x] Depreciation in register and ledger (2026-12-29): the monthly run writes the month's amount to the register and sends the same amount to treasury in one transaction, so no event back from treasury is needed. See `docs/fixed-assets.md`.
 - [ ] Fractional-qty precision: `InventoryBalance` on_hand/available are `int` → fractional chemical consumption truncates; switch to float or consume INGREDIENT in base units (cross-service: POS/ordering read balances).
 
 ### Progress 2026-06-03 (commit af925ac, local)

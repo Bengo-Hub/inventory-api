@@ -9,6 +9,7 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/inventory-service/internal/ent"
 	entasset "github.com/bengobox/inventory-service/internal/ent/asset"
@@ -237,26 +238,34 @@ func (h *InventoryExtrasHandler) ListAssetTransfers(w http.ResponseWriter, r *ht
 //	@Security     bearerAuth
 //	@Router       /{tenant}/inventory/assets/{assetID}/transfers [post]
 func (h *InventoryExtrasHandler) CreateAssetTransfer(w http.ResponseWriter, r *http.Request) {
-	tenantID, assetID, ok := h.assetCtx(w, r)
+	tenantID, asset, ok := h.loadAsset(w, r)
 	if !ok {
 		return
 	}
 	var b struct {
-		FromLocation string     `json:"from_location"`
-		ToLocation   string     `json:"to_location"`
-		ToUser       *uuid.UUID `json:"to_user"`
-		Reason       string     `json:"reason"`
+		FromLocation string       `json:"from_location"`
+		ToLocation   string       `json:"to_location"`
+		ToUser       holderChoice `json:"to_user"` // employee who gets it; null hands it back, left out keeps the holder
+		Reason       string       `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "Invalid request body")
 		return
 	}
-	c := h.orm.AssetTransfer.Create().SetTenantID(tenantID).SetAssetID(assetID).
-		SetFromLocation(b.FromLocation).SetToLocation(b.ToLocation).SetReason(b.Reason)
-	if b.ToUser != nil {
-		c = c.SetToUser(*b.ToUser)
+	if b.ToLocation == "" && !b.ToUser.given {
+		writeError(w, http.StatusBadRequest, "INVALID_BODY", "Say where the asset goes or who gets it")
+		return
 	}
-	row, err := c.Save(r.Context())
+	if b.FromLocation == "" {
+		b.FromLocation = asset.Location
+	}
+	to := asset.CustodianID
+	if b.ToUser.given {
+		to = b.ToUser.id
+	}
+	row, err := h.orm.AssetTransfer.Create().SetTenantID(tenantID).SetAssetID(asset.ID).
+		SetFromLocation(b.FromLocation).SetToLocation(b.ToLocation).SetReason(b.Reason).
+		SetNillableFromUser(asset.CustodianID).SetNillableToUser(to).Save(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create transfer")
 		return
@@ -309,14 +318,26 @@ func (h *InventoryExtrasHandler) CompleteAssetTransfer(w http.ResponseWriter, r 
 // completeAssetTransferCore completes an approved (or in transit) asset transfer once and moves
 // the asset to its new location and custodian. Shared by Complete and the approval executor.
 func (h *InventoryExtrasHandler) completeAssetTransferCore(ctx context.Context, tenantID uuid.UUID, rec *ent.AssetTransfer) (any, *actionError) {
-	n, err := h.orm.AssetTransfer.Update().
+	failed := func(err error) *actionError {
+		h.log.Error("complete asset transfer", zap.String("transfer_id", rec.ID.String()), zap.Error(err))
+		return &actionError{Status: http.StatusInternalServerError, Code: "UPDATE_FAILED", Message: "Failed to complete transfer"}
+	}
+	// The transfer and the asset change together: a completed transfer whose asset never moved would
+	// leave it in the wrong person's name.
+	tx, err := h.orm.Tx(ctx)
+	if err != nil {
+		return nil, failed(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	n, err := tx.AssetTransfer.Update().
 		Where(enttrf.ID(rec.ID), enttrf.TenantID(tenantID), enttrf.StatusIn(enttrf.StatusApproved, enttrf.StatusInTransit)).
 		SetStatus(enttrf.StatusCompleted).
 		Save(ctx)
 	if err != nil {
-		return nil, &actionError{Status: http.StatusInternalServerError, Code: "UPDATE_FAILED", Message: "Failed to complete transfer"}
+		return nil, failed(err)
 	}
 	if n == 0 {
+		_ = tx.Rollback()
 		cur, gerr := h.orm.AssetTransfer.Get(ctx, rec.ID)
 		if gerr == nil && (cur.Status == enttrf.StatusCompleted || cur.Status == enttrf.StatusCancelled) {
 			return nil, &actionError{Status: http.StatusConflict, Code: "INVALID_STATE", Message: "This transfer is already " + string(cur.Status), Settled: true}
@@ -324,14 +345,22 @@ func (h *InventoryExtrasHandler) completeAssetTransferCore(ctx context.Context, 
 		// Still pending its own approval: not settled, the approval stays usable.
 		return nil, &actionError{Status: http.StatusBadRequest, Code: "NOT_APPROVED", Message: "Transfer must be approved before it can be completed"}
 	}
-	upd := h.orm.Asset.Update().Where(entasset.ID(rec.AssetID), entasset.TenantID(tenantID))
+	upd := tx.Asset.Update().Where(entasset.ID(rec.AssetID), entasset.TenantID(tenantID))
 	if rec.ToLocation != "" {
 		upd = upd.SetLocation(rec.ToLocation)
 	}
-	if rec.ToUser != nil {
+	switch {
+	case rec.ToUser != nil:
 		upd = upd.SetCustodianID(*rec.ToUser)
+	case rec.FromUser != nil: // handed back: nobody holds it now
+		upd = upd.ClearCustodianID()
 	}
-	_, _ = upd.Save(ctx)
+	if err := upd.Exec(ctx); err != nil {
+		return nil, failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, failed(err)
+	}
 	updated, err := h.orm.AssetTransfer.Get(ctx, rec.ID)
 	if err != nil {
 		return nil, &actionError{Status: http.StatusInternalServerError, Code: "UPDATE_FAILED", Message: "Failed to load transfer", Settled: true}

@@ -154,6 +154,11 @@ func createOutboxEvent(ctx context.Context, c *ent.Client, tenantID uuid.UUID, a
 		aggregateType = "inventory"
 		eventType = strings.TrimPrefix(eventType, "inventory.")
 	}
+	// Some consumers read the tenant from the payload instead of the envelope: treasury's asset
+	// consumers did, and dropped every asset event because it was not there.
+	if payload != nil && payload["tenant_id"] == nil {
+		payload["tenant_id"] = tenantID
+	}
 	// Build the event the SAME way as the tx-based writeOutboxEvent (events.NewEvent) so every
 	// inventory event — whichever path emits it — carries an identical envelope (Version,
 	// Metadata, subject). No bespoke raw-struct construction.

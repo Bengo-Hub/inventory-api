@@ -369,9 +369,8 @@ func New(ctx context.Context) (*App, error) {
 	inventoryExtrasHandler.SetStockService(stockSvc)
 	inventoryExtrasHandler.SetAuditService(auditSvc) // goods-receipt cost-capture audit trail
 	inventoryExtrasHandler.SetItemsService(itemsSvc)
-	// Optional automated month-end depreciation (opt-in; depreciation_rate must be a
-	// per-month fraction when enabled — see StartDepreciationScheduler). Off by default;
-	// most tenants run depreciation manually at period close.
+	// Optional automated monthly depreciation, off by default: most tenants run depreciation
+	// themselves at period close (see StartDepreciationScheduler).
 	if os.Getenv("ASSET_DEPRECIATION_SCHEDULER") == "true" {
 		go inventoryExtrasHandler.StartDepreciationScheduler(ctx)
 		log.Info("asset depreciation scheduler enabled")
@@ -393,6 +392,7 @@ func New(ctx context.Context) (*App, error) {
 		return subsClient.ConsumerHasFeature(ctx, tenantID, feature)
 	}
 	subscriptions.SetLiveLimitLookup(subsClient.LiveLimit)
+	inventoryExtrasHandler.SetEmployeesLookup(cfg.Services.ERPURL, cfg.Auth.APIKey, consumerFeatureGate)
 
 	// POS sale events consumer — consume stock on pos.sale.finalized (with BOM explosion)
 	posSaleConsumer := consumers.NewPOSSaleEventsConsumer(log, stockSvc, ormClient)

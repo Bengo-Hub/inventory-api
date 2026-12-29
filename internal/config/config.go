@@ -117,6 +117,8 @@ type ServicesConfig struct {
 	MarketflowURL string `envconfig:"MARKETFLOW_API_URL" default:"http://marketflow-api.marketflow.svc.cluster.local:4000"`
 	// ProjectsURL is the projects-api base URL, which owns the projects the requisition form offers.
 	ProjectsURL string `envconfig:"PROJECTS_API_URL" default:"http://projects-api.projects.svc.cluster.local:4000"`
+	// ERPURL is the erp-api base URL, which owns the employees an asset can be handed to.
+	ERPURL string `envconfig:"ERP_SERVICE_URL" default:"http://erp-api.erp.svc.cluster.local:80"`
 }
 
 type AuthConfig struct {

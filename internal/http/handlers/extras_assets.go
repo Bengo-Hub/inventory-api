@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	sharedcache "github.com/Bengo-Hub/cache"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/bengobox/inventory-service/internal/ent"
 	entasset "github.com/bengobox/inventory-service/internal/ent/asset"
 	entassetcat "github.com/bengobox/inventory-service/internal/ent/assetcategory"
+	"github.com/bengobox/inventory-service/internal/modules/rbac"
 )
 
 // ─── Fixed Assets register (migrated from ERP assets/*) ─────────────────────
@@ -33,6 +35,7 @@ func (h *InventoryExtrasHandler) registerAssetRoutes(r chi.Router, perm func(str
 	// Assets
 	r.Get("/inventory/asset-dashboard", h.AssetDashboard)
 	r.Get("/inventory/assets", h.ListAssets)
+	r.With(perm(rbac.PermAssetsView)).Get("/inventory/lookups/employees", h.ListEmployeeOptions) // asset_custody.go
 	r.Get("/inventory/assets/{assetID}", h.GetAsset)
 	r.With(featGate, perm(add)).Post("/inventory/assets", h.CreateAsset)
 	r.With(featGate, perm(change)).Put("/inventory/assets/{assetID}", h.UpdateAsset)
@@ -260,7 +263,7 @@ type assetPayload struct {
 	PurchaseDate       *time.Time `json:"purchase_date"`
 	PurchaseCost       float64    `json:"purchase_cost"`
 	SalvageValue       float64    `json:"salvage_value"`
-	DepreciationRate   float64    `json:"depreciation_rate"`
+	DepreciationRate   float64    `json:"depreciation_rate"` // percent per year; 0 is no depreciation
 	DepreciationMethod string     `json:"depreciation_method"`
 	KRACAClass         string     `json:"kra_ca_class"` // KRA capital-allowance class → carried to treasury
 	Location           string     `json:"location"`
@@ -279,6 +282,8 @@ type assetPayload struct {
 //	@Produce      json
 //	@Param        status       query     string  false  "Filter by status"
 //	@Param        category_id  query     string  false  "Filter by category ID"
+//	@Param        custodian_id query     string  false  "Only the assets this employee holds"
+//	@Param        in_use       query     bool    false  "true leaves out disposed and retired assets"
 //	@Param        search       query     string  false  "Search by name, tag or serial number"
 //	@Success      200          {object}  map[string]interface{}  "Paginated list of assets"
 //	@Failure      400          {object}  map[string]string
@@ -300,6 +305,17 @@ func (h *InventoryExtrasHandler) ListAssets(w http.ResponseWriter, r *http.Reque
 		if id, e := uuid.Parse(c); e == nil {
 			q = q.Where(entasset.CategoryID(id))
 		}
+	}
+	if c := r.URL.Query().Get("custodian_id"); c != "" {
+		id, e := uuid.Parse(c)
+		if e != nil { // ignoring it would answer with everybody's assets
+			writeError(w, http.StatusBadRequest, "INVALID_ID", "Invalid custodian ID")
+			return
+		}
+		q = q.Where(entasset.CustodianID(id))
+	}
+	if r.URL.Query().Get("in_use") == "true" {
+		q = q.Where(entasset.StatusNotIn(entasset.StatusDisposed, entasset.StatusRetired))
 	}
 	if s := r.URL.Query().Get("search"); s != "" {
 		q = q.Where(entasset.Or(entasset.NameContainsFold(s), entasset.AssetTagContainsFold(s), entasset.SerialNumberContainsFold(s)))
@@ -390,6 +406,10 @@ func (h *InventoryExtrasHandler) CreateAsset(w http.ResponseWriter, r *http.Requ
 		c = c.SetCreatedBy(*req.CreatedBy)
 	}
 	a, err := c.Save(r.Context())
+	if ent.IsConstraintError(err) {
+		writeError(w, http.StatusConflict, "TAG_TAKEN", "Another asset already has this tag")
+		return
+	}
 	if err != nil {
 		h.log.Error("create asset failed", zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create asset")
@@ -421,13 +441,23 @@ func (h *InventoryExtrasHandler) CreateAsset(w http.ResponseWriter, r *http.Requ
 //	@Security     bearerAuth
 //	@Router       /{tenant}/inventory/assets/{assetID} [put]
 func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Request) {
-	tenantID, a, ok := h.loadAsset(w, r)
+	_, a, ok := h.loadAsset(w, r)
 	if !ok {
 		return
 	}
 	var req assetPayload
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_BODY", "Invalid request body")
+		return
+	}
+	// Another holder goes through a transfer: that keeps the history and follows the approval rules.
+	if req.CustodianID != nil && (a.CustodianID == nil || *a.CustodianID != *req.CustodianID) {
+		writeError(w, http.StatusConflict, "USE_TRANSFER", "Hand the asset over with a transfer, so the change of holder is on record")
+		return
+	}
+	// The cost went to the ledger when the asset was created, so it is corrected there, not here.
+	if req.PurchaseCost > 0 && req.PurchaseCost != a.PurchaseCost {
+		writeError(w, http.StatusConflict, "COST_BOOKED", "The purchase cost is already in the books. Dispose this asset and register it again, or correct it with a journal entry")
 		return
 	}
 	upd := h.orm.Asset.UpdateOneID(a.ID).
@@ -437,11 +467,14 @@ func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Requ
 	if req.Name != "" {
 		upd = upd.SetName(req.Name)
 	}
+	if req.AssetTag != "" {
+		upd = upd.SetAssetTag(req.AssetTag)
+	}
+	if req.PurchaseDate != nil {
+		upd = upd.SetPurchaseDate(*req.PurchaseDate)
+	}
 	if req.CategoryID != nil {
 		upd = upd.SetCategoryID(*req.CategoryID)
-	}
-	if req.CustodianID != nil {
-		upd = upd.SetCustodianID(*req.CustodianID)
 	}
 	if req.ItemID != nil {
 		upd = upd.SetItemID(*req.ItemID)
@@ -452,9 +485,13 @@ func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Requ
 	if req.KRACAClass != "" {
 		upd = upd.SetKraCaClass(req.KRACAClass)
 	}
-	_ = tenantID
 	updated, err := upd.Save(r.Context())
+	if ent.IsConstraintError(err) {
+		writeError(w, http.StatusConflict, "TAG_TAKEN", "Another asset already has this tag")
+		return
+	}
 	if err != nil {
+		h.log.Error("update asset failed", zap.Error(err))
 		writeError(w, http.StatusInternalServerError, "UPDATE_FAILED", "Failed to update asset")
 		return
 	}
@@ -502,6 +539,10 @@ func (h *InventoryExtrasHandler) RunAssetDepreciation(w http.ResponseWriter, r *
 	if !ok {
 		return
 	}
+	if a.DepreciationRate <= 0 {
+		writeError(w, http.StatusConflict, "NO_RATE", "This asset has no depreciation rate. Set a yearly rate on the asset first")
+		return
+	}
 	period := r.URL.Query().Get("period")
 	if period == "" {
 		period = time.Now().UTC().Format("2006-01")
@@ -518,79 +559,78 @@ func (h *InventoryExtrasHandler) RunAssetDepreciation(w http.ResponseWriter, r *
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "depreciation_applied", "asset_id": a.ID, "period": period, "amount": amount})
 }
 
-// applyAssetDepreciation computes one period's depreciation using the SAME formula
-// as the treasury GL consumer (rate is a fraction; the amount is the full period),
-// updates the inventory register (accumulated_depreciation/book_value/current_value
-// + last_depreciation_period for idempotency), and emits inventory.asset.depreciation_due
-// with the OPENING balances so treasury computes the identical amount for the GL
-// journal — keeping the register and the ledger in lockstep without a cross-service
-// round-trip. Idempotent per period. Returns (amount, applied).
+// openingBookValue is what the asset is worth in the books before this month's depreciation.
+func openingBookValue(a *ent.Asset) float64 {
+	if a.BookValue == 0 && a.AccumulatedDepreciation == 0 {
+		return a.PurchaseCost
+	}
+	return a.BookValue
+}
+
+// monthlyRate turns the asset's rate, a percentage per year as people enter it, into the fraction
+// for one month. treasury's consumer multiplies with this fraction.
+func monthlyRate(a *ent.Asset) float64 { return a.DepreciationRate / 100 / 12 }
+
+// monthlyDepreciation is one month's depreciation in whole cents: a twelfth of the yearly rate on
+// cost less salvage value (straight line) or on the book value (declining balance), never past the
+// salvage value.
+func monthlyDepreciation(a *ent.Asset) float64 {
+	base := a.PurchaseCost - a.SalvageValue
+	if a.DepreciationMethod == entasset.DepreciationMethodDecliningBalance {
+		base = openingBookValue(a)
+	}
+	amount := math.Min(base*monthlyRate(a), openingBookValue(a)-a.SalvageValue)
+	return math.Max(math.Round(amount*100)/100, 0)
+}
+
+// applyAssetDepreciation books one month's depreciation in the register and sends
+// inventory.asset.depreciation_due, in one transaction, so treasury posts the same amount to the
+// ledger. A month is applied once per asset. Returns (amount, applied).
 func (h *InventoryExtrasHandler) applyAssetDepreciation(ctx context.Context, tenantID uuid.UUID, a *ent.Asset, period string) (float64, bool, error) {
 	if a.LastDepreciationPeriod == period {
 		return 0, false, nil
 	}
-	openingAccum := a.AccumulatedDepreciation
-	openingBook := a.BookValue
-	if openingBook == 0 {
-		openingBook = a.PurchaseCost
-	}
-	var amount float64
-	if a.DepreciationMethod == entasset.DepreciationMethodDecliningBalance {
-		amount = openingBook * a.DepreciationRate
-	} else {
-		base := a.PurchaseCost - a.SalvageValue
-		if base < 0 {
-			base = 0
-		}
-		amount = base * a.DepreciationRate
-	}
-	if amount < 0 {
-		amount = 0
-	}
-	if remaining := openingBook - a.SalvageValue; remaining <= 0 {
-		amount = 0
-	} else if amount > remaining {
-		amount = remaining
-	}
+	opening, amount := openingBookValue(a), monthlyDepreciation(a)
 
-	// Conditional on the period not already being stamped: a is a snapshot, and the manual
-	// "Run Depreciation" action and the scheduler can both reach the same asset. Only the
-	// call that stamps the period applies the amount and emits the GL event.
-	upd := h.orm.Asset.Update().
-		Where(entasset.IDEQ(a.ID), entasset.LastDepreciationPeriodNEQ(period)).
+	tx, err := h.orm.Tx(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// a is a snapshot, and the "Run Depreciation" action and the scheduler can both reach the same
+	// asset. Only the call that stamps the month applies the amount. The column is NULL until the
+	// first run, and NULL is not "not equal" in SQL, so it is asked for by name.
+	upd := tx.Asset.Update().
+		Where(entasset.IDEQ(a.ID), entasset.Or(entasset.LastDepreciationPeriodIsNil(), entasset.LastDepreciationPeriodNEQ(period))).
 		SetLastDepreciationPeriod(period)
 	if amount > 0 {
-		closingAccum := openingAccum + amount
-		closingBook := a.PurchaseCost - closingAccum
-		if closingBook < 0 {
-			closingBook = 0
-		}
-		upd = upd.SetAccumulatedDepreciation(closingAccum).SetBookValue(closingBook).SetCurrentValue(closingBook)
+		closing := math.Round((opening-amount)*100) / 100
+		upd = upd.SetAccumulatedDepreciation(a.AccumulatedDepreciation + amount).SetBookValue(closing).SetCurrentValue(closing)
 	}
 	n, err := upd.Save(ctx)
 	if err != nil {
 		return 0, false, err
 	}
 	if n == 0 {
-		return 0, false, nil // another run already applied this period
+		return 0, false, nil // another run already applied this month
 	}
-
-	h.publishOutbox(ctx, tenantID, "asset", a.ID, "inventory.asset.depreciation_due", map[string]any{
-		"id": a.ID, "asset_id": a.ID, "asset_tag": a.AssetTag, "purchase_cost": a.PurchaseCost, "salvage_value": a.SalvageValue,
-		"depreciation_rate": a.DepreciationRate, "depreciation_method": a.DepreciationMethod,
-		"accumulated_depreciation": openingAccum, "book_value": openingBook,
-		"period": period, "currency": "KES",
-	})
-	return amount, true, nil
+	if amount > 0 {
+		if err := createOutboxEvent(ctx, tx.Client(), tenantID, "asset", a.ID, "inventory.asset.depreciation_due", map[string]any{
+			"id": a.ID, "asset_id": a.ID, "asset_tag": a.AssetTag, "purchase_cost": a.PurchaseCost, "salvage_value": a.SalvageValue,
+			"depreciation_rate": monthlyRate(a), "depreciation_method": a.DepreciationMethod, "amount": amount,
+			"accumulated_depreciation": a.AccumulatedDepreciation, "book_value": opening,
+			"period": period, "currency": "KES",
+		}); err != nil {
+			return 0, false, err
+		}
+	}
+	return amount, true, tx.Commit()
 }
 
-// StartDepreciationScheduler applies the current calendar month's depreciation to
-// every active depreciable asset (idempotent per month via last_depreciation_period),
-// then repeats daily — so each asset is depreciated at most once per month. It is
-// OPT-IN (wired only when ASSET_DEPRECIATION_SCHEDULER=true) because the period rate
-// is applied in full per run: depreciation_rate must be a PER-MONTH fraction here, not
-// an annual one. Blocks until ctx is done. Most tenants run depreciation manually at
-// month-end (the "Run Depreciation" action) instead.
+// StartDepreciationScheduler applies the current calendar month's depreciation to every active asset
+// with a rate, then repeats daily; an asset is depreciated at most once per month. It is opt-in
+// (ASSET_DEPRECIATION_SCHEDULER=true): most tenants run depreciation themselves at month end with the
+// "Run Depreciation" action. Blocks until ctx is done.
 func (h *InventoryExtrasHandler) StartDepreciationScheduler(ctx context.Context) {
 	run := func() {
 		// Every replica runs this loop (first pass 2 minutes after start, so a rollout fired it
