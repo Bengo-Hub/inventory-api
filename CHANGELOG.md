@@ -6,6 +6,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Fixed (2026-12-29 - Fixed assets and the books)
+- `GET /inventory/asset-classes` reads the capital allowance classes from treasury-api. Two of the classes written in the asset form did not exist there, so such an asset would never have earned an allowance.
+- A change of an asset's name, class or purchase date goes to treasury (`inventory.asset.updated`). An asset registered without a cost can get it later; a cost that is booked stays as it is.
+- An asset with a cost leaves through a disposal (409 `USE_DISPOSAL` on delete), so its cost leaves the books too.
+- Completing a disposal writes the asset, the disposal and the event together or not at all.
+
 ### Fixed (2026-12-15 - Approver signatures)
 - A document never shows a signature its approver did not use: an approval made without a saved signature is recorded as unsigned, an unreadable copy prints blank, and an approval whose copy could not be stored prints only while the signature is unchanged.
 - A signature saved in the approve dialog is seen by the approval that follows it (the cached lookup is dropped first).

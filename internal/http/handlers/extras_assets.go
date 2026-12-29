@@ -415,16 +415,20 @@ func (h *InventoryExtrasHandler) CreateAsset(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "CREATE_FAILED", "Failed to create asset")
 		return
 	}
-	h.publishOutbox(r.Context(), tenantID, "asset", a.ID, "inventory.asset.created", map[string]any{
-		"id": a.ID, "asset_tag": a.AssetTag, "name": a.Name, "purchase_cost": a.PurchaseCost,
-		// Extra fields let treasury auto-register the capital-allowance asset richly. When the
-		// KRA class is set here (inventory owns the asset + its class), treasury classifies the
-		// synced CA asset immediately instead of parking it UNCLASSIFIED with zero allowance.
-		"purchase_date":       a.PurchaseDate,
-		"depreciation_method": a.DepreciationMethod,
-		"ca_class_code":       a.KraCaClass,
-	})
+	h.publishOutbox(r.Context(), tenantID, "asset", a.ID, "inventory.asset.created", assetForTreasury(a))
 	writeJSON(w, http.StatusCreated, a)
+}
+
+// assetForTreasury is what treasury books and claims capital allowances from.
+func assetForTreasury(a *ent.Asset) map[string]any {
+	return map[string]any{
+		"id": a.ID, "asset_tag": a.AssetTag, "name": a.Name, "purchase_cost": a.PurchaseCost,
+		"purchase_date": a.PurchaseDate, "ca_class_code": a.KraCaClass,
+	}
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == b || (a != nil && b != nil && a.Equal(*b))
 }
 
 // UpdateAsset handles PUT /inventory/assets/{assetID}.
@@ -441,7 +445,7 @@ func (h *InventoryExtrasHandler) CreateAsset(w http.ResponseWriter, r *http.Requ
 //	@Security     bearerAuth
 //	@Router       /{tenant}/inventory/assets/{assetID} [put]
 func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Request) {
-	_, a, ok := h.loadAsset(w, r)
+	tenantID, a, ok := h.loadAsset(w, r)
 	if !ok {
 		return
 	}
@@ -455,12 +459,25 @@ func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusConflict, "USE_TRANSFER", "Hand the asset over with a transfer, so the change of holder is on record")
 		return
 	}
-	// The cost went to the ledger when the asset was created, so it is corrected there, not here.
-	if req.PurchaseCost > 0 && req.PurchaseCost != a.PurchaseCost {
+	// The ledger takes a cost once, so a booked one is corrected there, not here. An asset registered
+	// without a cost gets it here while it is in use.
+	newCost := req.PurchaseCost > 0 && req.PurchaseCost != a.PurchaseCost
+	if newCost && a.PurchaseCost > 0 {
 		writeError(w, http.StatusConflict, "COST_BOOKED", "The purchase cost is already in the books. Dispose this asset and register it again, or correct it with a journal entry")
 		return
 	}
-	upd := h.orm.Asset.UpdateOneID(a.ID).
+	if newCost && (a.Status == entasset.StatusDisposed || a.Status == entasset.StatusRetired) {
+		writeError(w, http.StatusConflict, "ASSET_GONE", "This asset is disposed or retired, so it takes no cost any more")
+		return
+	}
+	tx, err := h.orm.Tx(r.Context())
+	if err != nil {
+		h.log.Error("update asset failed", zap.Error(err))
+		writeError(w, http.StatusInternalServerError, "UPDATE_FAILED", "Failed to update asset")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	upd := tx.Asset.UpdateOneID(a.ID).
 		SetDescription(req.Description).SetSerialNumber(req.SerialNumber).SetModel(req.Model).
 		SetManufacturer(req.Manufacturer).SetBarcode(req.Barcode).SetLocation(req.Location).
 		SetCondition(req.Condition).SetNotes(req.Notes).SetDepreciationRate(req.DepreciationRate).SetSalvageValue(req.SalvageValue)
@@ -485,10 +502,19 @@ func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Requ
 	if req.KRACAClass != "" {
 		upd = upd.SetKraCaClass(req.KRACAClass)
 	}
+	if newCost {
+		upd = upd.SetPurchaseCost(req.PurchaseCost).SetCurrentValue(req.PurchaseCost).SetBookValue(req.PurchaseCost)
+	}
 	updated, err := upd.Save(r.Context())
 	if ent.IsConstraintError(err) {
 		writeError(w, http.StatusConflict, "TAG_TAKEN", "Another asset already has this tag")
 		return
+	}
+	if err == nil && (newCost || updated.Name != a.Name || updated.KraCaClass != a.KraCaClass || !sameTime(updated.PurchaseDate, a.PurchaseDate)) {
+		err = createOutboxEvent(r.Context(), tx.Client(), tenantID, "asset", a.ID, "inventory.asset.updated", assetForTreasury(updated))
+	}
+	if err == nil {
+		err = tx.Commit()
 	}
 	if err != nil {
 		h.log.Error("update asset failed", zap.Error(err))
@@ -510,15 +536,19 @@ func (h *InventoryExtrasHandler) UpdateAsset(w http.ResponseWriter, r *http.Requ
 //	@Security     bearerAuth
 //	@Router       /{tenant}/inventory/assets/{assetID} [delete]
 func (h *InventoryExtrasHandler) DeleteAsset(w http.ResponseWriter, r *http.Request) {
-	tenantID, a, ok := h.loadAsset(w, r)
+	_, a, ok := h.loadAsset(w, r)
 	if !ok {
+		return
+	}
+	// Only a disposal takes a cost off the books and off the capital allowances.
+	if a.PurchaseCost > 0 && a.Status != entasset.StatusDisposed {
+		writeError(w, http.StatusConflict, "USE_DISPOSAL", "This asset has a cost in the books. Record a disposal on the asset, so the books follow")
 		return
 	}
 	if _, err := h.orm.Asset.UpdateOneID(a.ID).SetIsActive(false).SetStatus(entasset.StatusRetired).Save(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "DELETE_FAILED", "Failed to delete asset")
 		return
 	}
-	_ = tenantID
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 

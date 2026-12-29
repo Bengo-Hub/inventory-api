@@ -230,7 +230,7 @@ asks without `not_for_sale=exclude`, so ingredients and recipes stay registrable
 **Events Published**:
 - `inventory.cost.allocated` - Cost allocation event
 - `inventory.usage.metered` - Usage tracking for billing
-- `inventory.asset.created`, `inventory.asset.depreciation_due`, `inventory.asset.disposed` - fixed assets for the ledger; every payload names its `tenant_id` (`docs/fixed-assets.md`)
+- `inventory.asset.created`, `inventory.asset.updated`, `inventory.asset.depreciation_due`, `inventory.asset.disposed` - fixed assets for the ledger; every payload names its `tenant_id` (`docs/fixed-assets.md`)
 
 ### ERP Service (HR)
 

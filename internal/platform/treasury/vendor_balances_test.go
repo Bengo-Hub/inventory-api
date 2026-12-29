@@ -55,3 +55,34 @@ func TestListVendorBalances_PagesAndDecodesBothAmountShapes(t *testing.T) {
 		t.Errorf("row 1 = %+v", got[1])
 	}
 }
+
+// The classes come from the capital allowance rates in force; a treasury that fails is an error,
+// not an empty list.
+func TestGetAssetClasses(t *testing.T) {
+	tenantID := uuid.New()
+	down := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if want := fmt.Sprintf("/api/v1/s2s/%s/statutory-rates?category=capital_allowance", tenantID); r.URL.String() != want {
+			t.Errorf("asked %s, want %s", r.URL, want)
+		}
+		if down {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprint(w, `{"rates":[{"code":"CA_COMPUTER","name":"Computers","rate":"25","notes":"With software"}],"total":1}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "k", nil, zap.NewNop())
+	got, err := c.GetAssetClasses(context.Background(), tenantID)
+	if err != nil || len(got) != 1 || got[0] != (AssetClass{Code: "CA_COMPUTER", Name: "Computers", Notes: "With software"}) {
+		t.Fatalf("classes: %+v %v", got, err)
+	}
+	down = true
+	if _, err := c.GetAssetClasses(context.Background(), tenantID); err == nil {
+		t.Fatal("a failed read must be an error")
+	}
+	if got, err := NewClient("", "", nil, zap.NewNop()).GetAssetClasses(context.Background(), tenantID); err != nil || got != nil {
+		t.Fatalf("not configured: %+v %v", got, err)
+	}
+}

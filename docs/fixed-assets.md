@@ -36,9 +36,23 @@ under Assets and Asset categories. Plan feature: `fixed_assets`. Permissions: `i
 
 ## Corrections
 
-Tag, purchase date, serial number, category and rate can be edited; a tag another asset has answers
+Tag, purchase date, serial number, category, class and rate can be edited; a tag another asset has answers
 409 `TAG_TAKEN`. The purchase cost cannot (409 `COST_BOOKED`): it went to the ledger when the asset was
-registered.
+registered. An asset registered without a cost gets it by an edit, once, while it is in use.
+
+An asset with a cost leaves the register by a disposal, which takes it off the books. Retiring it from the list
+answers 409 `USE_DISPOSAL`, and the screen opens the Disposals tab instead. A completed disposal, the asset and
+the event to treasury are one transaction.
+
+## Capital allowance class
+
+- `kra_ca_class` is the class the income tax return deducts the cost under. Inventory keeps the choice; treasury
+  keeps the classes in force, their rates and the calculation.
+- `GET /{tenant}/inventory/asset-classes` answers `{classes: [{code, name, notes}], available}`, read from
+  treasury's `/s2s/{tenant}/statutory-rates?category=capital_allowance` and cached for ten minutes. The form
+  lists them, so a change of the law needs no release here.
+- `inventory.asset.updated` goes out when the class, the name, the purchase date or a first cost changes, in the
+  transaction of the edit. It carries the same fields as `inventory.asset.created`, and treasury follows it.
 
 ## Found and fixed on 2026-12-29
 
@@ -49,10 +63,10 @@ No company had used the register for real yet, so no books were wrong.
 - The first run never applied: the month column was NULL and the check did not allow for that.
 - Asset events had no `tenant_id` in the payload and treasury skipped them, so no asset reached the ledger.
 - A completed transfer ignored a failed asset update.
+- The form had its own list of capital allowance classes. Two of them (`CA_CLASS_2`, `CA_CLASS_4`) did not exist
+  in treasury, so such an asset would have earned no allowance, and a class changed later never reached treasury.
+- Dispose / retire in the list retired an asset and left its cost in the books.
 
 ## Open
 
-- KRA capital allowance classes and percentages are written into the inventory-ui form. Treasury should serve
-  them, checked against the current Income Tax Act.
-- Dispose / retire in the list retires the asset without a disposal record; the Disposals tab does it properly.
 - Several currencies: the events say KES.

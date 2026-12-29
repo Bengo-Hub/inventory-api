@@ -75,44 +75,60 @@ func NewClient(baseURL, apiKey string, cache *sharedcache.Aside, log *zap.Logger
 // Enabled reports whether the client is configured for S2S calls.
 func (c *Client) Enabled() bool { return c.baseURL != "" && c.apiKey != "" }
 
+// AssetClass is a capital allowance class in force: the kind of asset the income tax return deducts.
+// Treasury keeps the rates and works out the allowance.
+type AssetClass struct {
+	Code  string `json:"code"`
+	Name  string `json:"name"`
+	Notes string `json:"notes,omitempty"`
+}
+
 // GetTaxCodes returns the tenant's active tax codes from treasury-api (cached ~10m).
 // Returns nil when the client is not configured. tenantID MUST be the tenant UUID
 // (the treasury S2S group does not resolve slugs).
 func (c *Client) GetTaxCodes(ctx context.Context, tenantID uuid.UUID) ([]TaxCode, error) {
+	return cachedList(ctx, c, "taxcodes", tenantID, func(ctx context.Context) ([]TaxCode, error) {
+		var out struct {
+			TaxCodes []TaxCode `json:"tax_codes"`
+		}
+		err := c.getJSON(ctx, tenantID, "taxes", &out)
+		return out.TaxCodes, err
+	})
+}
+
+// GetAssetClasses returns the capital allowance classes in force (cached ~10m). They are the same
+// for every tenant.
+func (c *Client) GetAssetClasses(ctx context.Context, tenantID uuid.UUID) ([]AssetClass, error) {
+	return cachedList(ctx, c, "assetclasses", tenantID, func(ctx context.Context) ([]AssetClass, error) {
+		var out struct {
+			Rates []AssetClass `json:"rates"`
+		}
+		err := c.getJSON(ctx, tenantID, "statutory-rates?category=capital_allowance", &out)
+		return out.Rates, err
+	})
+}
+
+// cachedList reads a list through the cache. An error is never cached.
+func cachedList[T any](ctx context.Context, c *Client, kind string, tenantID uuid.UUID, fetch func(context.Context) ([]T, error)) ([]T, error) {
 	if !c.Enabled() {
 		return nil, nil
 	}
-	if c.cache != nil {
-		key := sharedcache.Key("inventory", "treasury", "taxcodes", tenantID.String())
-		return sharedcache.GetOrSet(ctx, c.cache, key, taxCodesTTL, func(ctx context.Context) ([]TaxCode, error) {
-			return c.fetchTaxCodes(ctx, tenantID)
-		})
+	if c.cache == nil {
+		return fetch(ctx)
 	}
-	return c.fetchTaxCodes(ctx, tenantID)
+	return sharedcache.GetOrSet(ctx, c.cache, sharedcache.Key("inventory", "treasury", kind, tenantID.String()), taxCodesTTL, fetch)
 }
 
-func (c *Client) fetchTaxCodes(ctx context.Context, tenantID uuid.UUID) ([]TaxCode, error) {
-	url := fmt.Sprintf("%s/api/v1/s2s/%s/taxes", c.baseURL, tenantID.String())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// getJSON reads a service to service answer of the tenant into out.
+func (c *Client) getJSON(ctx context.Context, tenantID uuid.UUID, path string, out any) error {
+	raw, err := c.getRaw(ctx, fmt.Sprintf("%s/api/v1/s2s/%s/%s", c.baseURL, tenantID, path))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	req.Header.Set("X-API-Key", c.apiKey)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("treasury: get tax codes: %w", err)
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("treasury: decode %s: %w", path, err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("treasury: get tax codes: status %d", resp.StatusCode)
-	}
-	var out struct {
-		TaxCodes []TaxCode `json:"tax_codes"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, fmt.Errorf("treasury: decode tax codes: %w", err)
-	}
-	return out.TaxCodes, nil
+	return nil
 }
 
 // GetEtimsCodeLists proxies treasury's cached KRA eTIMS code lists (raw JSON passthrough:

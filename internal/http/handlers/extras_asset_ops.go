@@ -527,27 +527,44 @@ func (h *InventoryExtrasHandler) CompleteAssetDisposal(w http.ResponseWriter, r 
 
 // completeAssetDisposalCore completes a disposal once, writes the asset off and publishes
 // inventory.asset.disposed (treasury books the gain or loss from it, so it must go out exactly
-// once). The conditional update is what guarantees that. Shared by Complete and the executor.
+// once). The conditional update and the transaction guarantee that. Shared by Complete and the
+// executor.
 func (h *InventoryExtrasHandler) completeAssetDisposalCore(ctx context.Context, tenantID uuid.UUID, rec *ent.AssetDisposal) (any, *actionError) {
-	n, err := h.orm.AssetDisposal.Update().
+	failed := func(err error) (any, *actionError) {
+		h.log.Error("complete asset disposal failed", zap.String("disposal", rec.ID.String()), zap.Error(err))
+		return nil, &actionError{Status: http.StatusInternalServerError, Code: "UPDATE_FAILED", Message: "Failed to complete disposal"}
+	}
+	tx, err := h.orm.Tx(ctx)
+	if err != nil {
+		return failed(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	n, err := tx.AssetDisposal.Update().
 		Where(entdisp.ID(rec.ID), entdisp.TenantID(tenantID), entdisp.StatusNotIn(entdisp.StatusCompleted, entdisp.StatusCancelled)).
 		SetStatus(entdisp.StatusCompleted).
 		Save(ctx)
 	if err != nil {
-		return nil, &actionError{Status: http.StatusInternalServerError, Code: "UPDATE_FAILED", Message: "Failed to complete disposal"}
+		return failed(err)
 	}
 	if n == 0 {
 		return nil, &actionError{Status: http.StatusConflict, Code: "INVALID_STATE", Message: "This disposal is already completed or cancelled", Settled: true}
 	}
-	_, _ = h.orm.Asset.Update().Where(entasset.ID(rec.AssetID), entasset.TenantID(tenantID)).
-		SetStatus(entasset.StatusDisposed).SetCurrentValue(0).SetBookValue(0).Save(ctx)
-	h.publishOutbox(ctx, tenantID, "asset", rec.AssetID, "inventory.asset.disposed", map[string]any{
+	if err := tx.Asset.Update().Where(entasset.ID(rec.AssetID), entasset.TenantID(tenantID)).
+		SetStatus(entasset.StatusDisposed).SetCurrentValue(0).SetBookValue(0).Exec(ctx); err != nil {
+		return failed(err)
+	}
+	if err := createOutboxEvent(ctx, tx.Client(), tenantID, "asset", rec.AssetID, "inventory.asset.disposed", map[string]any{
 		"asset_id":    rec.AssetID,
 		"disposal_id": rec.ID,
 		"method":      rec.DisposalMethod,
 		// proceeds drive the treasury capital gain/loss (proceeds less tax WDV).
 		"proceeds": rec.DisposalValue,
-	})
+	}); err != nil {
+		return failed(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
 	updated, err := h.orm.AssetDisposal.Get(ctx, rec.ID)
 	if err != nil {
 		return nil, &actionError{Status: http.StatusInternalServerError, Code: "UPDATE_FAILED", Message: "Failed to load disposal", Settled: true}

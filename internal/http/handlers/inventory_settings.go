@@ -608,6 +608,26 @@ func (h *InventorySettingsHandler) ListTaxes(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"tax_codes": out, "total": len(out)})
 }
 
+// ListAssetClasses handles GET /{tenant}/inventory/asset-classes: the capital allowance classes in
+// force, read from treasury-api. available is false when treasury cannot be read, so the form can
+// say so and keep the class an asset has.
+func (h *InventorySettingsHandler) ListAssetClasses(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := parseTenantID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_tenant", "invalid tenant ID")
+		return
+	}
+	classes := []treasury.AssetClass{}
+	if h.treasury != nil {
+		got, err := h.treasury.GetAssetClasses(r.Context(), tenantID)
+		if err != nil {
+			h.log.Warn("list asset classes: treasury unavailable", zap.Error(err))
+		}
+		classes = append(classes, got...)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"classes": classes, "available": len(classes) > 0})
+}
+
 // RegisterRoutes registers typed inventory settings routes under the tenant group.
 // GET stays open to any authenticated tenant user; mutations require settings-change
 // permission (platform owners bypass via the RBAC middleware).
@@ -624,6 +644,7 @@ func (h *InventorySettingsHandler) RegisterRoutes(r chi.Router) {
 	r.With(perm(rbac.PermSettingsChange)).Patch("/inventory/settings/modules", h.PatchModules)
 	// Tax codes for the settings + item tax-code pickers (read-only mirror of treasury-api).
 	r.Get("/inventory/taxes", h.ListTaxes)
+	r.Get("/inventory/asset-classes", h.ListAssetClasses)
 	// Bank list + account verification (proxied to treasury S2S Paystack) so supplier bank
 	// details are verified before saving — one source of truth across services.
 	r.Get("/inventory/banks/{country}", h.ListBanks)
