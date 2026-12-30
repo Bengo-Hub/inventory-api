@@ -77,6 +77,15 @@ Recipe { sku: "BEV-CAP-001", output_qty: 1, unit: "cup" }
   └── RecipeIngredient { item_sku: "ING-STEAM-MILK", qty: 0.5, unit: "cup" }
 ```
 
+### Modifier groups and options
+
+| Table | Key Columns | Description |
+|-------|-------------|-------------|
+| `modifier_groups` | `id`, `tenant_id`, `item_id`, `name`, `kind` (nullable, 30 December 2026), `is_required`, `min_selections`, `max_selections`, `display_order` | One question asked when the dish is sold. `kind` says what it is for: `preparation`, `accompaniment`, `choice`, `extra` or `removal`. Empty means the kind is read from the name. |
+| `modifier_options` | `id`, `group_id`, `name`, `sku`, `price_adjustment`, `deduction_qty`, `deduction_unit`, `is_default`, `is_active`, `display_order` | One answer. With a `sku`, choosing it takes `deduction_qty` in `deduction_unit` from stock. |
+
+The names of the kinds, the words printed on a line and the ready-made groups are settings in `service_configs`: one platform default, and a company row only when the company changes them.
+
 ---
 
 ## Outlet / Location Management

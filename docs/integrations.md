@@ -99,6 +99,13 @@ publishes that subject. Add a consumer again only when ordering ships returns.)
   - For recipe items, inventory-api performs BOM explosion internally (e.g., a "Grilled Chicken" dish consumes chicken, oil, spices from ingredient stock)
 - `GET /v1/{tenant}/inventory/availability` — Batch stock check (used at cart addition in retail mode)
 
+**Modifier groups and their kinds (30 December 2026)**:
+- Every group carries `kind` (`preparation`, `accompaniment`, `choice`, `extra`, `removal`), `kind_label` (its name for this company, "Cooking style"), `line_label` (the words in front of the chosen options, "With") and `display_order`. `kind_chosen` is false when the kind was read from the group's name.
+- pos-api and ordering-backend copy `kind` and `line_label` onto the order line when it is sold, so tills, dockets, receipts and the online menu show a dish the same way.
+- `GET /{tenant}/inventory/modifier-setup` returns the kinds with the company's wording and the ready-made groups. `PUT` (permission `inventory.variants.change`) saves the company's own.
+- `POST /{tenant}/inventory/modifier-groups/attach` (permission `inventory.variants.add`) adds one group to up to 200 items: `{item_ids: [...], group: {name, kind, is_required, min_selections, max_selections, options: [...]}}`. It answers `{added, skipped}`. An item that already has a group of that name is skipped, so sending it twice changes nothing.
+- A sale line sends its chosen options with `inventory_modifier_option_id`. The amount taken is the option's own. How each kind moves stock: `docs/recipes.md`.
+
 **Item Compliance Flags (read by pos-api at catalog sync)**:
 - `requires_age_verification` → pos-api shows age-check prompt at line addition (pharmacy, alcohol)
 - `is_controlled_substance` → pos-api enforces pharmacist witness flow

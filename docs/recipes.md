@@ -145,6 +145,26 @@ A menu recipe's stock is tracked only through its ingredients:
 - **Item list** (`GET /inventory/items`): a menu recipe's `available`/`on_hand` is the number of portions its ingredients can produce, in the same outlet scope (`recipePortionsForItems`, two batched queries per page). It's null when the recipe has no BOM.
 - **Exception: manufactured finished goods** (a RECIPE item whose active recipe is a production BOM, `kind != menu`) keep a real balance, fed by production batches through `RestockItems`. See "Selling a production item" below for what a sale deducts.
 
+## How the choices on a dish move stock (2026-12-30)
+
+A dish can ask how it is cooked, what is served with it, and what to add or leave out. Each modifier group has a kind (`internal/modules/modifierkinds`), and the kind decides what happens to stock (`stock/choices.go`):
+
+| Kind | Example | Stock |
+|---|---|---|
+| `preparation` | Grilled, Dry fry, Wet fry | Nothing, unless the option is linked to an item, such as a sauce |
+| `accompaniment` | Chips, Rice, Ugali | Takes the linked item on top of the dish |
+| `choice` | Size, kind of milk | Takes the linked item, if there is one |
+| `extra` | Extra cheese | Takes the linked item on top of the dish |
+| `removal` | No onions | Leaves the linked ingredient out of the dish's own recipe, and takes nothing extra |
+
+- **Amount.** `deduction_qty` in `deduction_unit` for each dish sold. "20 g" of an item stocked in kg takes 0.02 kg. Without a unit the amount is in the item's stock unit, or in portions when the option points to a recipe.
+- **Same recipe, different cooking.** Use a cooking style when the dish takes the same ingredients whichever way it is cooked. Make a separate dish when the main ingredient, the portion or the price differs.
+- **Kind not set.** Groups made before kinds existed need no work: the kind is read from the name ("Choose your accompaniment" is an accompaniment, "Extras" are extras). A name that says nothing is a plain choice.
+- **Editing a group** keeps the ids of its options, so open bills still find their stock movement.
+- **Reversing** a sale gives back what the choices took.
+
+Known limit: when one order holds two lines of the same dish with different choices, reversing one line gives back half of each choice, because the recorded lines are kept by dish and not by order line.
+
 ## Selling a production item (2026-11-13)
 
 What a sale deducts depends on how the item is made:
