@@ -108,7 +108,7 @@ func (h *InventoryHandler) parseXLSXItems(
 		}
 		col := xlsxRowToColFn(row, colMap)
 
-		sku  := col(nil, "sku")
+		sku := col(nil, "sku")
 		name := col(nil, "name")
 		if sku == "" || name == "" {
 			res.Failed++
@@ -116,8 +116,8 @@ func (h *InventoryHandler) parseXLSXItems(
 		}
 
 		// Auto-create category / unit / brand if referenced by name but missing.
-		catName   := col(nil, "category_name")
-		unitName  := col(nil, "unit_name")
+		catName := col(nil, "category_name")
+		unitName := col(nil, "unit_name")
 		brandName := col(nil, "brand")
 		if catName != "" {
 			h.ensureCategory(r, tenantID, catName, useCase, catMap)
@@ -195,7 +195,7 @@ func (h *InventoryHandler) parseXLSXRecipeIngredients(
 		displayOrder  int
 	}
 	grouped := make(map[string][]ingLine)
-	order   := make([]string, 0) // preserve insertion order of recipe_skus
+	order := make([]string, 0) // preserve insertion order of recipe_skus
 
 	for _, row := range rows[1:] {
 		if len(row) == 0 {
@@ -203,7 +203,7 @@ func (h *InventoryHandler) parseXLSXRecipeIngredients(
 		}
 		col := xlsxRowToColFn(row, colMap)
 		recipeSKU := col(nil, "recipe_sku")
-		ingrSKU   := col(nil, "ingredient_sku")
+		ingrSKU := col(nil, "ingredient_sku")
 		if recipeSKU == "" || ingrSKU == "" {
 			continue
 		}
@@ -212,7 +212,7 @@ func (h *InventoryHandler) parseXLSXRecipeIngredients(
 			continue
 		}
 		waste, _ := strconv.ParseFloat(col(nil, "waste_percent"), 64)
-		disp, _   := strconv.Atoi(col(nil, "display_order"))
+		disp, _ := strconv.Atoi(col(nil, "display_order"))
 
 		if _, seen := grouped[recipeSKU]; !seen {
 			order = append(order, recipeSKU)
@@ -339,7 +339,7 @@ func (h *InventoryHandler) parseXLSXModifiers(
 			}
 			col := xlsxRowToColFn(row, colMap)
 
-			itemSKU   := col(nil, "item_sku")
+			itemSKU := col(nil, "item_sku")
 			groupName := col(nil, "group_name")
 			if itemSKU == "" || groupName == "" {
 				continue
@@ -352,10 +352,10 @@ func (h *InventoryHandler) parseXLSXModifiers(
 				continue
 			}
 
-			isReq    := parseBool(col(nil, "is_required"), false)
-			minSel   := parseInt(col(nil, "min_selections"), 0)
-			maxSel   := parseInt(col(nil, "max_selections"), 5)
-			dispOrd  := parseInt(col(nil, "display_order"), 1)
+			isReq := parseBool(col(nil, "is_required"), false)
+			minSel := parseInt(col(nil, "min_selections"), 0)
+			maxSel := parseInt(col(nil, "max_selections"), 5)
+			dispOrd := parseInt(col(nil, "display_order"), 1)
 
 			gID, created, gErr := h.resolveOrCreateModifierGroup(r, tenantID, itemID, modifiers.CreateModifierGroupRequest{
 				ItemID:        itemID,
@@ -391,8 +391,8 @@ func (h *InventoryHandler) parseXLSXModifiers(
 			}
 			col := xlsxRowToColFn(row, colMap)
 
-			itemSKU    := col(nil, "item_sku")
-			groupName  := col(nil, "group_name")
+			itemSKU := col(nil, "item_sku")
+			groupName := col(nil, "group_name")
 			optionName := col(nil, "option_name")
 			if itemSKU == "" || groupName == "" || optionName == "" {
 				continue
@@ -424,8 +424,8 @@ func (h *InventoryHandler) parseXLSXModifiers(
 				priceAdj = v
 			}
 			isDefault := parseBool(col(nil, "is_default"), false)
-			dispOrd   := parseInt(col(nil, "display_order"), 1)
-			optSKU    := col(nil, "option_sku")
+			dispOrd := parseInt(col(nil, "display_order"), 1)
+			optSKU := col(nil, "option_sku")
 			deductQty, _ := strconv.ParseFloat(col(nil, "deduction_qty"), 64) // blank = one stock unit
 
 			optCreated, optErr := h.resolveOrCreateModifierOption(r, tenantID, groupID, modifiers.CreateModifierOptionRequest{

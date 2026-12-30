@@ -19,12 +19,12 @@ import (
 
 // ModifierGroupDTO represents a modifier group with its options.
 type ModifierGroupDTO struct {
-	ID            uuid.UUID           `json:"id"`
-	TenantID      uuid.UUID           `json:"tenant_id"`
-	ItemID        uuid.UUID           `json:"item_id"`
-	ItemName      string              `json:"item_name,omitempty"`
-	ItemSKU       string              `json:"item_sku,omitempty"`
-	Name          string              `json:"name"`
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+	ItemID   uuid.UUID `json:"item_id"`
+	ItemName string    `json:"item_name,omitempty"`
+	ItemSKU  string    `json:"item_sku,omitempty"`
+	Name     string    `json:"name"`
 	// Kind says what the group is for (modules/modifierkinds). KindChosen is false when it was read
 	// from the group's name because nobody has chosen one.
 	Kind       string `json:"kind"`
@@ -91,14 +91,14 @@ type UpdateModifierGroupRequest struct {
 type CreateModifierOptionRequest struct {
 	// ID names the option to keep when a whole group is saved. Without it the name decides.
 	ID              *uuid.UUID `json:"id,omitempty"`
-	Name            string  `json:"name"`
-	SKU             string  `json:"sku,omitempty"`
-	PriceAdjustment float64 `json:"price_adjustment"`
-	DeductionQty    float64 `json:"deduction_qty,omitempty"`
-	DeductionUnit   string  `json:"deduction_unit,omitempty"`
-	IsDefault       bool    `json:"is_default"`
-	IsActive        bool    `json:"is_active"`
-	DisplayOrder    int     `json:"display_order"`
+	Name            string     `json:"name"`
+	SKU             string     `json:"sku,omitempty"`
+	PriceAdjustment float64    `json:"price_adjustment"`
+	DeductionQty    float64    `json:"deduction_qty,omitempty"`
+	DeductionUnit   string     `json:"deduction_unit,omitempty"`
+	IsDefault       bool       `json:"is_default"`
+	IsActive        bool       `json:"is_active"`
+	DisplayOrder    int        `json:"display_order"`
 }
 
 // UpdateModifierOptionRequest is the request body for updating a modifier option.

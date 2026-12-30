@@ -44,6 +44,20 @@ func (_c *ModifierGroupCreate) SetName(v string) *ModifierGroupCreate {
 	return _c
 }
 
+// SetKind sets the "kind" field.
+func (_c *ModifierGroupCreate) SetKind(v string) *ModifierGroupCreate {
+	_c.mutation.SetKind(v)
+	return _c
+}
+
+// SetNillableKind sets the "kind" field if the given value is not nil.
+func (_c *ModifierGroupCreate) SetNillableKind(v *string) *ModifierGroupCreate {
+	if v != nil {
+		_c.SetKind(*v)
+	}
+	return _c
+}
+
 // SetIsRequired sets the "is_required" field.
 func (_c *ModifierGroupCreate) SetIsRequired(v bool) *ModifierGroupCreate {
 	_c.mutation.SetIsRequired(v)
@@ -243,6 +257,11 @@ func (_c *ModifierGroupCreate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ModifierGroup.name": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.Kind(); ok {
+		if err := modifiergroup.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "ModifierGroup.kind": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.IsRequired(); !ok {
 		return &ValidationError{Name: "is_required", err: errors.New(`ent: missing required field "ModifierGroup.is_required"`)}
 	}
@@ -307,6 +326,10 @@ func (_c *ModifierGroupCreate) createSpec() (*ModifierGroup, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(modifiergroup.FieldName, field.TypeString, value)
 		_node.Name = value
+	}
+	if value, ok := _c.mutation.Kind(); ok {
+		_spec.SetField(modifiergroup.FieldKind, field.TypeString, value)
+		_node.Kind = value
 	}
 	if value, ok := _c.mutation.IsRequired(); ok {
 		_spec.SetField(modifiergroup.FieldIsRequired, field.TypeBool, value)
@@ -450,6 +473,24 @@ func (u *ModifierGroupUpsert) SetName(v string) *ModifierGroupUpsert {
 // UpdateName sets the "name" field to the value that was provided on create.
 func (u *ModifierGroupUpsert) UpdateName() *ModifierGroupUpsert {
 	u.SetExcluded(modifiergroup.FieldName)
+	return u
+}
+
+// SetKind sets the "kind" field.
+func (u *ModifierGroupUpsert) SetKind(v string) *ModifierGroupUpsert {
+	u.Set(modifiergroup.FieldKind, v)
+	return u
+}
+
+// UpdateKind sets the "kind" field to the value that was provided on create.
+func (u *ModifierGroupUpsert) UpdateKind() *ModifierGroupUpsert {
+	u.SetExcluded(modifiergroup.FieldKind)
+	return u
+}
+
+// ClearKind clears the value of the "kind" field.
+func (u *ModifierGroupUpsert) ClearKind() *ModifierGroupUpsert {
+	u.SetNull(modifiergroup.FieldKind)
 	return u
 }
 
@@ -621,6 +662,27 @@ func (u *ModifierGroupUpsertOne) SetName(v string) *ModifierGroupUpsertOne {
 func (u *ModifierGroupUpsertOne) UpdateName() *ModifierGroupUpsertOne {
 	return u.Update(func(s *ModifierGroupUpsert) {
 		s.UpdateName()
+	})
+}
+
+// SetKind sets the "kind" field.
+func (u *ModifierGroupUpsertOne) SetKind(v string) *ModifierGroupUpsertOne {
+	return u.Update(func(s *ModifierGroupUpsert) {
+		s.SetKind(v)
+	})
+}
+
+// UpdateKind sets the "kind" field to the value that was provided on create.
+func (u *ModifierGroupUpsertOne) UpdateKind() *ModifierGroupUpsertOne {
+	return u.Update(func(s *ModifierGroupUpsert) {
+		s.UpdateKind()
+	})
+}
+
+// ClearKind clears the value of the "kind" field.
+func (u *ModifierGroupUpsertOne) ClearKind() *ModifierGroupUpsertOne {
+	return u.Update(func(s *ModifierGroupUpsert) {
+		s.ClearKind()
 	})
 }
 
@@ -972,6 +1034,27 @@ func (u *ModifierGroupUpsertBulk) SetName(v string) *ModifierGroupUpsertBulk {
 func (u *ModifierGroupUpsertBulk) UpdateName() *ModifierGroupUpsertBulk {
 	return u.Update(func(s *ModifierGroupUpsert) {
 		s.UpdateName()
+	})
+}
+
+// SetKind sets the "kind" field.
+func (u *ModifierGroupUpsertBulk) SetKind(v string) *ModifierGroupUpsertBulk {
+	return u.Update(func(s *ModifierGroupUpsert) {
+		s.SetKind(v)
+	})
+}
+
+// UpdateKind sets the "kind" field to the value that was provided on create.
+func (u *ModifierGroupUpsertBulk) UpdateKind() *ModifierGroupUpsertBulk {
+	return u.Update(func(s *ModifierGroupUpsert) {
+		s.UpdateKind()
+	})
+}
+
+// ClearKind clears the value of the "kind" field.
+func (u *ModifierGroupUpsertBulk) ClearKind() *ModifierGroupUpsertBulk {
+	return u.Update(func(s *ModifierGroupUpsert) {
+		s.ClearKind()
 	})
 }
 

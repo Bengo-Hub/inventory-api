@@ -73,6 +73,26 @@ func (_u *ModifierGroupUpdate) SetNillableName(v *string) *ModifierGroupUpdate {
 	return _u
 }
 
+// SetKind sets the "kind" field.
+func (_u *ModifierGroupUpdate) SetKind(v string) *ModifierGroupUpdate {
+	_u.mutation.SetKind(v)
+	return _u
+}
+
+// SetNillableKind sets the "kind" field if the given value is not nil.
+func (_u *ModifierGroupUpdate) SetNillableKind(v *string) *ModifierGroupUpdate {
+	if v != nil {
+		_u.SetKind(*v)
+	}
+	return _u
+}
+
+// ClearKind clears the value of the "kind" field.
+func (_u *ModifierGroupUpdate) ClearKind() *ModifierGroupUpdate {
+	_u.mutation.ClearKind()
+	return _u
+}
+
 // SetIsRequired sets the "is_required" field.
 func (_u *ModifierGroupUpdate) SetIsRequired(v bool) *ModifierGroupUpdate {
 	_u.mutation.SetIsRequired(v)
@@ -251,6 +271,11 @@ func (_u *ModifierGroupUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ModifierGroup.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Kind(); ok {
+		if err := modifiergroup.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "ModifierGroup.kind": %w`, err)}
+		}
+	}
 	if _u.mutation.ItemCleared() && len(_u.mutation.ItemIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "ModifierGroup.item"`)
 	}
@@ -274,6 +299,12 @@ func (_u *ModifierGroupUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(modifiergroup.FieldName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Kind(); ok {
+		_spec.SetField(modifiergroup.FieldKind, field.TypeString, value)
+	}
+	if _u.mutation.KindCleared() {
+		_spec.ClearField(modifiergroup.FieldKind, field.TypeString)
 	}
 	if value, ok := _u.mutation.IsRequired(); ok {
 		_spec.SetField(modifiergroup.FieldIsRequired, field.TypeBool, value)
@@ -432,6 +463,26 @@ func (_u *ModifierGroupUpdateOne) SetNillableName(v *string) *ModifierGroupUpdat
 	if v != nil {
 		_u.SetName(*v)
 	}
+	return _u
+}
+
+// SetKind sets the "kind" field.
+func (_u *ModifierGroupUpdateOne) SetKind(v string) *ModifierGroupUpdateOne {
+	_u.mutation.SetKind(v)
+	return _u
+}
+
+// SetNillableKind sets the "kind" field if the given value is not nil.
+func (_u *ModifierGroupUpdateOne) SetNillableKind(v *string) *ModifierGroupUpdateOne {
+	if v != nil {
+		_u.SetKind(*v)
+	}
+	return _u
+}
+
+// ClearKind clears the value of the "kind" field.
+func (_u *ModifierGroupUpdateOne) ClearKind() *ModifierGroupUpdateOne {
+	_u.mutation.ClearKind()
 	return _u
 }
 
@@ -626,6 +677,11 @@ func (_u *ModifierGroupUpdateOne) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "ModifierGroup.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Kind(); ok {
+		if err := modifiergroup.KindValidator(v); err != nil {
+			return &ValidationError{Name: "kind", err: fmt.Errorf(`ent: validator failed for field "ModifierGroup.kind": %w`, err)}
+		}
+	}
 	if _u.mutation.ItemCleared() && len(_u.mutation.ItemIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "ModifierGroup.item"`)
 	}
@@ -666,6 +722,12 @@ func (_u *ModifierGroupUpdateOne) sqlSave(ctx context.Context) (_node *ModifierG
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(modifiergroup.FieldName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Kind(); ok {
+		_spec.SetField(modifiergroup.FieldKind, field.TypeString, value)
+	}
+	if _u.mutation.KindCleared() {
+		_spec.ClearField(modifiergroup.FieldKind, field.TypeString)
 	}
 	if value, ok := _u.mutation.IsRequired(); ok {
 		_spec.SetField(modifiergroup.FieldIsRequired, field.TypeBool, value)

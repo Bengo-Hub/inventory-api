@@ -1334,28 +1334,32 @@ func init() {
 	modifiergroupDescName := modifiergroupFields[3].Descriptor()
 	// modifiergroup.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	modifiergroup.NameValidator = modifiergroupDescName.Validators[0].(func(string) error)
+	// modifiergroupDescKind is the schema descriptor for kind field.
+	modifiergroupDescKind := modifiergroupFields[4].Descriptor()
+	// modifiergroup.KindValidator is a validator for the "kind" field. It is called by the builders before save.
+	modifiergroup.KindValidator = modifiergroupDescKind.Validators[0].(func(string) error)
 	// modifiergroupDescIsRequired is the schema descriptor for is_required field.
-	modifiergroupDescIsRequired := modifiergroupFields[4].Descriptor()
+	modifiergroupDescIsRequired := modifiergroupFields[5].Descriptor()
 	// modifiergroup.DefaultIsRequired holds the default value on creation for the is_required field.
 	modifiergroup.DefaultIsRequired = modifiergroupDescIsRequired.Default.(bool)
 	// modifiergroupDescMinSelections is the schema descriptor for min_selections field.
-	modifiergroupDescMinSelections := modifiergroupFields[5].Descriptor()
+	modifiergroupDescMinSelections := modifiergroupFields[6].Descriptor()
 	// modifiergroup.DefaultMinSelections holds the default value on creation for the min_selections field.
 	modifiergroup.DefaultMinSelections = modifiergroupDescMinSelections.Default.(int)
 	// modifiergroupDescMaxSelections is the schema descriptor for max_selections field.
-	modifiergroupDescMaxSelections := modifiergroupFields[6].Descriptor()
+	modifiergroupDescMaxSelections := modifiergroupFields[7].Descriptor()
 	// modifiergroup.DefaultMaxSelections holds the default value on creation for the max_selections field.
 	modifiergroup.DefaultMaxSelections = modifiergroupDescMaxSelections.Default.(int)
 	// modifiergroupDescDisplayOrder is the schema descriptor for display_order field.
-	modifiergroupDescDisplayOrder := modifiergroupFields[7].Descriptor()
+	modifiergroupDescDisplayOrder := modifiergroupFields[8].Descriptor()
 	// modifiergroup.DefaultDisplayOrder holds the default value on creation for the display_order field.
 	modifiergroup.DefaultDisplayOrder = modifiergroupDescDisplayOrder.Default.(int)
 	// modifiergroupDescCreatedAt is the schema descriptor for created_at field.
-	modifiergroupDescCreatedAt := modifiergroupFields[8].Descriptor()
+	modifiergroupDescCreatedAt := modifiergroupFields[9].Descriptor()
 	// modifiergroup.DefaultCreatedAt holds the default value on creation for the created_at field.
 	modifiergroup.DefaultCreatedAt = modifiergroupDescCreatedAt.Default.(func() time.Time)
 	// modifiergroupDescUpdatedAt is the schema descriptor for updated_at field.
-	modifiergroupDescUpdatedAt := modifiergroupFields[9].Descriptor()
+	modifiergroupDescUpdatedAt := modifiergroupFields[10].Descriptor()
 	// modifiergroup.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	modifiergroup.DefaultUpdatedAt = modifiergroupDescUpdatedAt.Default.(func() time.Time)
 	// modifiergroup.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

@@ -2022,6 +2022,7 @@ var (
 		{Name: "id", Type: field.TypeUUID},
 		{Name: "tenant_id", Type: field.TypeUUID},
 		{Name: "name", Type: field.TypeString},
+		{Name: "kind", Type: field.TypeString, Nullable: true, Size: 32},
 		{Name: "is_required", Type: field.TypeBool, Default: false},
 		{Name: "min_selections", Type: field.TypeInt, Default: 0},
 		{Name: "max_selections", Type: field.TypeInt, Default: 1},
@@ -2038,7 +2039,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "modifier_groups_items_modifier_groups",
-				Columns:    []*schema.Column{ModifierGroupsColumns[9]},
+				Columns:    []*schema.Column{ModifierGroupsColumns[10]},
 				RefColumns: []*schema.Column{ItemsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -2047,17 +2048,17 @@ var (
 			{
 				Name:    "modifiergroup_tenant_id_item_id_name",
 				Unique:  true,
-				Columns: []*schema.Column{ModifierGroupsColumns[1], ModifierGroupsColumns[9], ModifierGroupsColumns[2]},
+				Columns: []*schema.Column{ModifierGroupsColumns[1], ModifierGroupsColumns[10], ModifierGroupsColumns[2]},
 			},
 			{
 				Name:    "modifiergroup_tenant_id_item_id",
 				Unique:  false,
-				Columns: []*schema.Column{ModifierGroupsColumns[1], ModifierGroupsColumns[9]},
+				Columns: []*schema.Column{ModifierGroupsColumns[1], ModifierGroupsColumns[10]},
 			},
 			{
 				Name:    "modifiergroup_item_id_display_order",
 				Unique:  false,
-				Columns: []*schema.Column{ModifierGroupsColumns[9], ModifierGroupsColumns[6]},
+				Columns: []*schema.Column{ModifierGroupsColumns[10], ModifierGroupsColumns[7]},
 			},
 		},
 	}

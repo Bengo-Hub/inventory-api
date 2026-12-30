@@ -21,6 +21,8 @@ const (
 	FieldItemID = "item_id"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
+	// FieldKind holds the string denoting the kind field in the database.
+	FieldKind = "kind"
 	// FieldIsRequired holds the string denoting the is_required field in the database.
 	FieldIsRequired = "is_required"
 	// FieldMinSelections holds the string denoting the min_selections field in the database.
@@ -61,6 +63,7 @@ var Columns = []string{
 	FieldTenantID,
 	FieldItemID,
 	FieldName,
+	FieldKind,
 	FieldIsRequired,
 	FieldMinSelections,
 	FieldMaxSelections,
@@ -82,6 +85,8 @@ func ValidColumn(column string) bool {
 var (
 	// NameValidator is a validator for the "name" field. It is called by the builders before save.
 	NameValidator func(string) error
+	// KindValidator is a validator for the "kind" field. It is called by the builders before save.
+	KindValidator func(string) error
 	// DefaultIsRequired holds the default value on creation for the "is_required" field.
 	DefaultIsRequired bool
 	// DefaultMinSelections holds the default value on creation for the "min_selections" field.
@@ -121,6 +126,11 @@ func ByItemID(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
+// ByKind orders the results by the kind field.
+func ByKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldKind, opts...).ToFunc()
 }
 
 // ByIsRequired orders the results by the is_required field.

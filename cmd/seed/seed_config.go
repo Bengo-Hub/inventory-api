@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/inventory-service/internal/ent"
-	entconfig "github.com/bengobox/inventory-service/internal/ent/tenantinventoryconfig"
 	entrlc "github.com/bengobox/inventory-service/internal/ent/ratelimitconfig"
 	entsvc "github.com/bengobox/inventory-service/internal/ent/serviceconfig"
+	entconfig "github.com/bengobox/inventory-service/internal/ent/tenantinventoryconfig"
 	"github.com/bengobox/inventory-service/internal/http/handlers"
 	"github.com/bengobox/inventory-service/internal/modules/modifierkinds"
 )

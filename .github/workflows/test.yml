@@ -15,30 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  # Temporary: writes the generated code for the new column and hands it over as an artifact.
-  generate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - run: go generate ./internal/ent
-      - run: go run ./cmd/hashmigrations
-      - name: Collect the changed files
-        run: |
-          mkdir -p /tmp/out
-          git status --porcelain --untracked-files=all | tee /tmp/out/status.txt
-          git ls-files --modified --others --exclude-standard > /tmp/files.txt
-          tar -czf /tmp/out/generated.tgz -T /tmp/files.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: generated
-          path: /tmp/out
-          retention-days: 1
-
   go-test:
     runs-on: ubuntu-latest
     timeout-minutes: 40

@@ -71,6 +71,11 @@ func Name(v string) predicate.ModifierGroup {
 	return predicate.ModifierGroup(sql.FieldEQ(FieldName, v))
 }
 
+// Kind applies equality check predicate on the "kind" field. It's identical to KindEQ.
+func Kind(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldEQ(FieldKind, v))
+}
+
 // IsRequired applies equality check predicate on the "is_required" field. It's identical to IsRequiredEQ.
 func IsRequired(v bool) predicate.ModifierGroup {
 	return predicate.ModifierGroup(sql.FieldEQ(FieldIsRequired, v))
@@ -224,6 +229,81 @@ func NameEqualFold(v string) predicate.ModifierGroup {
 // NameContainsFold applies the ContainsFold predicate on the "name" field.
 func NameContainsFold(v string) predicate.ModifierGroup {
 	return predicate.ModifierGroup(sql.FieldContainsFold(FieldName, v))
+}
+
+// KindEQ applies the EQ predicate on the "kind" field.
+func KindEQ(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldEQ(FieldKind, v))
+}
+
+// KindNEQ applies the NEQ predicate on the "kind" field.
+func KindNEQ(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldNEQ(FieldKind, v))
+}
+
+// KindIn applies the In predicate on the "kind" field.
+func KindIn(vs ...string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldIn(FieldKind, vs...))
+}
+
+// KindNotIn applies the NotIn predicate on the "kind" field.
+func KindNotIn(vs ...string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldNotIn(FieldKind, vs...))
+}
+
+// KindGT applies the GT predicate on the "kind" field.
+func KindGT(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldGT(FieldKind, v))
+}
+
+// KindGTE applies the GTE predicate on the "kind" field.
+func KindGTE(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldGTE(FieldKind, v))
+}
+
+// KindLT applies the LT predicate on the "kind" field.
+func KindLT(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldLT(FieldKind, v))
+}
+
+// KindLTE applies the LTE predicate on the "kind" field.
+func KindLTE(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldLTE(FieldKind, v))
+}
+
+// KindContains applies the Contains predicate on the "kind" field.
+func KindContains(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldContains(FieldKind, v))
+}
+
+// KindHasPrefix applies the HasPrefix predicate on the "kind" field.
+func KindHasPrefix(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldHasPrefix(FieldKind, v))
+}
+
+// KindHasSuffix applies the HasSuffix predicate on the "kind" field.
+func KindHasSuffix(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldHasSuffix(FieldKind, v))
+}
+
+// KindIsNil applies the IsNil predicate on the "kind" field.
+func KindIsNil() predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldIsNull(FieldKind))
+}
+
+// KindNotNil applies the NotNil predicate on the "kind" field.
+func KindNotNil() predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldNotNull(FieldKind))
+}
+
+// KindEqualFold applies the EqualFold predicate on the "kind" field.
+func KindEqualFold(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldEqualFold(FieldKind, v))
+}
+
+// KindContainsFold applies the ContainsFold predicate on the "kind" field.
+func KindContainsFold(v string) predicate.ModifierGroup {
+	return predicate.ModifierGroup(sql.FieldContainsFold(FieldKind, v))
 }
 
 // IsRequiredEQ applies the EQ predicate on the "is_required" field.

@@ -55634,6 +55634,7 @@ type ModifierGroupMutation struct {
 	id                *uuid.UUID
 	tenant_id         *uuid.UUID
 	name              *string
+	kind              *string
 	is_required       *bool
 	min_selections    *int
 	addmin_selections *int
@@ -55864,6 +55865,55 @@ func (m *ModifierGroupMutation) OldName(ctx context.Context) (v string, err erro
 // ResetName resets all changes to the "name" field.
 func (m *ModifierGroupMutation) ResetName() {
 	m.name = nil
+}
+
+// SetKind sets the "kind" field.
+func (m *ModifierGroupMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *ModifierGroupMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the ModifierGroup entity.
+// If the ModifierGroup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ModifierGroupMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ClearKind clears the value of the "kind" field.
+func (m *ModifierGroupMutation) ClearKind() {
+	m.kind = nil
+	m.clearedFields[modifiergroup.FieldKind] = struct{}{}
+}
+
+// KindCleared returns if the "kind" field was cleared in this mutation.
+func (m *ModifierGroupMutation) KindCleared() bool {
+	_, ok := m.clearedFields[modifiergroup.FieldKind]
+	return ok
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *ModifierGroupMutation) ResetKind() {
+	m.kind = nil
+	delete(m.clearedFields, modifiergroup.FieldKind)
 }
 
 // SetIsRequired sets the "is_required" field.
@@ -56257,7 +56307,7 @@ func (m *ModifierGroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ModifierGroupMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 10)
 	if m.tenant_id != nil {
 		fields = append(fields, modifiergroup.FieldTenantID)
 	}
@@ -56266,6 +56316,9 @@ func (m *ModifierGroupMutation) Fields() []string {
 	}
 	if m.name != nil {
 		fields = append(fields, modifiergroup.FieldName)
+	}
+	if m.kind != nil {
+		fields = append(fields, modifiergroup.FieldKind)
 	}
 	if m.is_required != nil {
 		fields = append(fields, modifiergroup.FieldIsRequired)
@@ -56299,6 +56352,8 @@ func (m *ModifierGroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ItemID()
 	case modifiergroup.FieldName:
 		return m.Name()
+	case modifiergroup.FieldKind:
+		return m.Kind()
 	case modifiergroup.FieldIsRequired:
 		return m.IsRequired()
 	case modifiergroup.FieldMinSelections:
@@ -56326,6 +56381,8 @@ func (m *ModifierGroupMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldItemID(ctx)
 	case modifiergroup.FieldName:
 		return m.OldName(ctx)
+	case modifiergroup.FieldKind:
+		return m.OldKind(ctx)
 	case modifiergroup.FieldIsRequired:
 		return m.OldIsRequired(ctx)
 	case modifiergroup.FieldMinSelections:
@@ -56367,6 +56424,13 @@ func (m *ModifierGroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetName(v)
+		return nil
+	case modifiergroup.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
 		return nil
 	case modifiergroup.FieldIsRequired:
 		v, ok := value.(bool)
@@ -56478,7 +56542,11 @@ func (m *ModifierGroupMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *ModifierGroupMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(modifiergroup.FieldKind) {
+		fields = append(fields, modifiergroup.FieldKind)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -56491,6 +56559,11 @@ func (m *ModifierGroupMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *ModifierGroupMutation) ClearField(name string) error {
+	switch name {
+	case modifiergroup.FieldKind:
+		m.ClearKind()
+		return nil
+	}
 	return fmt.Errorf("unknown ModifierGroup nullable field %s", name)
 }
 
@@ -56506,6 +56579,9 @@ func (m *ModifierGroupMutation) ResetField(name string) error {
 		return nil
 	case modifiergroup.FieldName:
 		m.ResetName()
+		return nil
+	case modifiergroup.FieldKind:
+		m.ResetKind()
 		return nil
 	case modifiergroup.FieldIsRequired:
 		m.ResetIsRequired()

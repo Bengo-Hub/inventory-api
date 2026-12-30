@@ -25,6 +25,8 @@ type ModifierGroup struct {
 	ItemID uuid.UUID `json:"item_id,omitempty"`
 	// e.g. Size, Extras, Toppings
 	Name string `json:"name,omitempty"`
+	// What the group is for: preparation, accompaniment, choice, extra or removal. Empty = read from the name (modules/modifierkinds).
+	Kind string `json:"kind,omitempty"`
 	// Must select at least min_selections
 	IsRequired bool `json:"is_required,omitempty"`
 	// MinSelections holds the value of the "min_selections" field.
@@ -83,7 +85,7 @@ func (*ModifierGroup) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case modifiergroup.FieldMinSelections, modifiergroup.FieldMaxSelections, modifiergroup.FieldDisplayOrder:
 			values[i] = new(sql.NullInt64)
-		case modifiergroup.FieldName:
+		case modifiergroup.FieldName, modifiergroup.FieldKind:
 			values[i] = new(sql.NullString)
 		case modifiergroup.FieldCreatedAt, modifiergroup.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -127,6 +129,12 @@ func (_m *ModifierGroup) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
+			}
+		case modifiergroup.FieldKind:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field kind", values[i])
+			} else if value.Valid {
+				_m.Kind = value.String
 			}
 		case modifiergroup.FieldIsRequired:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -218,6 +226,9 @@ func (_m *ModifierGroup) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
+	builder.WriteString(", ")
+	builder.WriteString("kind=")
+	builder.WriteString(_m.Kind)
 	builder.WriteString(", ")
 	builder.WriteString("is_required=")
 	builder.WriteString(fmt.Sprintf("%v", _m.IsRequired))
