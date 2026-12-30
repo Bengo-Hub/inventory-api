@@ -125,8 +125,7 @@ func (h *InventoryHandler) CreateModifierGroup(w http.ResponseWriter, r *http.Re
 
 	group, err := h.modifiersSvc.CreateModifierGroup(r.Context(), tenantID, req)
 	if err != nil {
-		h.log.Error("create modifier group failed", zap.Error(err))
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to create modifier group")
+		h.writeModifierError(w, err, "create modifier group failed", "Failed to create modifier group")
 		return
 	}
 
@@ -160,8 +159,7 @@ func (h *InventoryHandler) UpdateModifierGroup(w http.ResponseWriter, r *http.Re
 
 	group, err := h.modifiersSvc.UpdateModifierGroup(r.Context(), tenantID, groupID, req)
 	if err != nil {
-		h.log.Error("update modifier group failed", zap.Error(err))
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "Failed to update modifier group")
+		h.writeModifierError(w, err, "update modifier group failed", "Failed to update modifier group")
 		return
 	}
 

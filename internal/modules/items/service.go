@@ -680,11 +680,18 @@ type ItemModifierOption struct {
 
 // ItemModifierGroup is the catalog-facing projection of a ModifierGroup + its options.
 type ItemModifierGroup struct {
-	ID            uuid.UUID            `json:"id"`
-	Name          string               `json:"name"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Kind is preparation, accompaniment, choice, extra or removal, KindLabel its name for this
+	// company, and LineLabel the words printed in front of the chosen options ("With"). An empty
+	// LineLabel prints the options alone. See modules/modifierkinds.
+	Kind          string               `json:"kind"`
+	KindLabel     string               `json:"kind_label"`
+	LineLabel     string               `json:"line_label"`
 	IsRequired    bool                 `json:"is_required"`
 	MinSelections int                  `json:"min_selections"`
 	MaxSelections int                  `json:"max_selections"`
+	DisplayOrder  int                  `json:"display_order"`
 	Options       []ItemModifierOption `json:"options"`
 }
 
@@ -1789,7 +1796,7 @@ func (s *Service) ListItems(ctx context.Context, tenantID uuid.UUID, typeFilter,
 		}
 		// Enrich with effective selling price + tax split for POS/ordering proxies.
 		s.enrichPrices(innerCtx, tenantID, cfg, dtos)
-		s.enrichModifierGroups(innerCtx, dtos)
+		s.enrichModifierGroups(innerCtx, tenantID, dtos)
 		if statusFilter == "eol" {
 			s.annotateEOL(innerCtx, dtos)
 		}
@@ -1984,7 +1991,7 @@ func (s *Service) ListEventItems(ctx context.Context, tenantID uuid.UUID, limit,
 		Where(tenantinventoryconfig.TenantID(tenantID)).
 		Only(ctx)
 	s.enrichPrices(ctx, tenantID, cfg, dtos)
-	s.enrichModifierGroups(ctx, dtos)
+	s.enrichModifierGroups(ctx, tenantID, dtos)
 	return dtos, total, nil
 }
 

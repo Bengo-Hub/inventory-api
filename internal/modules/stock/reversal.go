@@ -91,6 +91,17 @@ func ReversalKind(kind, idempotencyKey, reason string) string {
 	return ReversalKindReversal
 }
 
+// soldSKU is the sale line a consumption line belongs to: the finished item, or the recipe on rows
+// written before the finished item was stored. The recipe alone is not enough: chips served with a
+// chicken carry the chips recipe but belong to the chicken, so returning a plate of chips sold on
+// the same order must not give back the chicken's chips as well.
+func soldSKU(finishedItemSKU, recipeSKU string) string {
+	if finishedItemSKU != "" {
+		return finishedItemSKU
+	}
+	return recipeSKU
+}
+
 // ReversedIngredient reports what one ingredient line's reversal actually did.
 type ReversedIngredient struct {
 	IngredientSKU string `json:"ingredient_sku"`
@@ -168,11 +179,15 @@ func (s *Service) ReverseConsumption(ctx context.Context, tenantID uuid.UUID, re
 
 	// Split original vs prior compensating lines; prior reversals cap what remains reversible.
 	var origLines []*ent.ConsumptionLine
-	reversedSoFar := map[string]float64{} // key: recipeSKU|ingredientSKU → |Σ negative qty|
-	lineKey := func(recipeSKU, ingredientSKU string) string { return recipeSKU + "|" + ingredientSKU }
+	// Keyed by sold item, recipe and ingredient, so the chips served with a dish and the chips sold
+	// on their own never share a budget.
+	reversedSoFar := map[string]float64{} // |Σ negative qty|
+	lineKey := func(l *ent.ConsumptionLine) string {
+		return soldSKU(l.FinishedItemSku, l.RecipeSku) + "|" + l.RecipeSku + "|" + l.IngredientSku
+	}
 	for _, l := range allLines {
 		if l.Reason == reversalReason || l.Quantity < 0 {
-			reversedSoFar[lineKey(l.RecipeSku, l.IngredientSku)] += math.Abs(l.Quantity)
+			reversedSoFar[lineKey(l)] += math.Abs(l.Quantity)
 			continue
 		}
 		origLines = append(origLines, l)
@@ -190,17 +205,17 @@ func (s *Service) ReverseConsumption(ctx context.Context, tenantID uuid.UUID, re
 	// dropping line B's share entirely.
 	keyTotalQty := map[string]float64{}
 	for _, l := range origLines {
-		keyTotalQty[lineKey(l.RecipeSku, l.IngredientSku)] += l.Quantity
+		keyTotalQty[lineKey(l)] += l.Quantity
 	}
 
-	// Ratio per sale-line SKU (matched against the line's finished_item_sku, falling back
-	// to recipe_sku). Empty Items = reverse everything (ratio 1 for all lines).
+	// Ratio per sale-line SKU (see soldSKU). Empty Items = reverse everything (ratio 1 for all
+	// lines).
 	ratioFor := func(l *ent.ConsumptionLine) float64 {
 		if len(req.Items) == 0 {
 			return 1
 		}
 		for _, it := range req.Items {
-			if it.SKU != l.FinishedItemSku && it.SKU != l.RecipeSku {
+			if it.SKU != soldSKU(l.FinishedItemSku, l.RecipeSku) {
 				continue
 			}
 			if it.OfQuantity <= 0 || it.Quantity >= it.OfQuantity {
@@ -248,7 +263,7 @@ func (s *Service) ReverseConsumption(ctx context.Context, tenantID uuid.UUID, re
 			lineRecipeID = *l.RecipeID
 		}
 
-		key := lineKey(l.RecipeSku, l.IngredientSku)
+		key := lineKey(l)
 		reverseQty := capReverseQty(l.Quantity, ratio, keyTotalQty[key], reversedSoFar[key])
 		if reverseQty <= 0 {
 			continue

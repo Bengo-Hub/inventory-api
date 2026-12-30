@@ -96,9 +96,9 @@ func (h *InventoryHandler) ImportTemplate(w http.ResponseWriter, r *http.Request
 	// ── Sheet: ModifierGroups ─────────────────────────────────────────────────
 	mgHeaders := []string{
 		"item_sku", "group_name", "is_required",
-		"min_selections", "max_selections", "display_order",
+		"min_selections", "max_selections", "display_order", "kind",
 	}
-	mgExample := []any{"PIZ003", "Pizza Extras", "FALSE", 0, 5, 1}
+	mgExample := []any{"PIZ003", "Pizza Extras", "FALSE", 0, 5, 1, "extra"}
 	xl.NewSheet("ModifierGroups")
 	writeXLSXHeader(xl, "ModifierGroups", mgHeaders)
 	writeXLSXRow(xl, "ModifierGroups", 2, mgExample)
@@ -107,8 +107,9 @@ func (h *InventoryHandler) ImportTemplate(w http.ResponseWriter, r *http.Request
 	moHeaders := []string{
 		"item_sku", "group_name", "option_name",
 		"price_adjustment", "option_sku", "is_default", "display_order",
+		"deduction_qty", "deduction_unit",
 	}
-	moExample := []any{"PIZ003", "Pizza Extras", "Extra Cheese", 200, "INGR-CHEESE-SLICE", "FALSE", 1}
+	moExample := []any{"PIZ003", "Pizza Extras", "Extra Cheese", 200, "INGR-CHEESE-SLICE", "FALSE", 1, 40, "g"}
 	xl.NewSheet("ModifierOptions")
 	writeXLSXHeader(xl, "ModifierOptions", moHeaders)
 	writeXLSXRow(xl, "ModifierOptions", 2, moExample)
@@ -132,8 +133,8 @@ func (h *InventoryHandler) ImportTemplate(w http.ResponseWriter, r *http.Request
 		{"SHEET", "DESCRIPTION"},
 		{"Items", "Master item list. type = GOODS | INGREDIENT | RECIPE | SERVICE | VOUCHER | EQUIPMENT"},
 		{"RecipeIngredients", "BOM lines. recipe_sku must exist in Items. quantity = per-serving."},
-		{"ModifierGroups", "Modifier groups attached to items (e.g. 'Pizza Extras', 'Burger Extras')."},
-		{"ModifierOptions", "Individual options inside a group. price_adjustment is the delta in KES."},
+		{"ModifierGroups", "Modifier groups attached to items (e.g. 'Cooking style', 'Pizza Extras'). kind = preparation | accompaniment | choice | extra | removal; blank lets the group name decide."},
+		{"ModifierOptions", "Individual options inside a group. price_adjustment is the delta in KES. deduction_qty and deduction_unit say how much of option_sku one choice takes (blank = 1 stock unit)."},
 		{"InitialStock", "Opening stock quantities (absolute, not delta), one row per (item, warehouse). warehouse_code (matches the outlet's code exactly, e.g. MAIN) is preferred over warehouse_name — each is resolved against a REAL warehouse, so a typo'd/unknown warehouse fails that row with a clear error rather than silently landing on the wrong branch. Leave blank if using Items.initial_quantity (single-warehouse only)."},
 		{""},
 		{"ITEMS — FIELD REFERENCE"},

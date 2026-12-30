@@ -1,0 +1,79 @@
+name: test
+
+# Vet and test every branch before it reaches main, with the database-backed tests. The deployment
+# has its own workflow and does not wait for this one.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Temporary: writes the generated code for the new column and hands it over as an artifact.
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go generate ./internal/ent
+      - run: go run ./cmd/hashmigrations
+      - name: Collect the changed files
+        run: |
+          mkdir -p /tmp/out
+          git status --porcelain --untracked-files=all | tee /tmp/out/status.txt
+          git ls-files --modified --others --exclude-standard > /tmp/files.txt
+          tar -czf /tmp/out/generated.tgz -T /tmp/files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated
+          path: /tmp/out
+          retention-days: 1
+
+  go-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: inventory_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Throwaway CI database in the service container above; each test makes its own schema.
+      INVENTORY_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/inventory_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Format of the files changed against main
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch -q --depth=1 origin main
+          files=$(git diff --name-only --diff-filter=AM FETCH_HEAD -- '*.go' ':!internal/ent')
+          if [ -n "$files" ]; then gofmt -d $files; test -z "$(gofmt -l $files)"; fi
+      - name: Vet
+        if: ${{ !cancelled() }}
+        run: go vet ./...
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: go test ./... -count=1 -timeout 30m

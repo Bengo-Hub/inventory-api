@@ -44,12 +44,17 @@ type MenuItemModifierOptionInput struct {
 	Name            string  `json:"name"`
 	PriceAdjustment float64 `json:"price_adjustment,omitempty"`
 	StockSKU        string  `json:"stock_sku,omitempty"` // inventory item SKU for stock deduction
-	IsDefault       bool    `json:"is_default,omitempty"`
+	// How much of stock_sku one choice takes, and in which unit. Empty is one stock unit.
+	DeductionQty  float64 `json:"deduction_qty,omitempty"`
+	DeductionUnit string  `json:"deduction_unit,omitempty"`
+	IsDefault     bool    `json:"is_default,omitempty"`
 }
 
 // MenuItemModifierInput defines an optional modifier group for the menu item.
 type MenuItemModifierInput struct {
-	GroupName     string                        `json:"group_name"`
+	GroupName string `json:"group_name"`
+	// Kind is preparation, accompaniment, choice, extra or removal. Empty lets the name decide.
+	Kind          string                        `json:"kind,omitempty"`
 	IsRequired    bool                          `json:"is_required,omitempty"`
 	MinSelections int                           `json:"min_selections,omitempty"`
 	MaxSelections int                           `json:"max_selections,omitempty"`
@@ -371,6 +376,7 @@ func (h *InventoryHandler) CreateMenuItemComposite(w http.ResponseWriter, r *htt
 			group, mgErr := h.modifiersSvc.CreateModifierGroup(r.Context(), tenantID, modifiers.CreateModifierGroupRequest{
 				ItemID:        menuItem.ID,
 				Name:          mg.GroupName,
+				Kind:          mg.Kind,
 				IsRequired:    mg.IsRequired,
 				MinSelections: mg.MinSelections,
 				MaxSelections: maxSel,
@@ -385,6 +391,8 @@ func (h *InventoryHandler) CreateMenuItemComposite(w http.ResponseWriter, r *htt
 					Name:            opt.Name,
 					SKU:             opt.StockSKU,
 					PriceAdjustment: opt.PriceAdjustment,
+					DeductionQty:    opt.DeductionQty,
+					DeductionUnit:   opt.DeductionUnit,
 					IsDefault:       opt.IsDefault,
 					IsActive:        true,
 					DisplayOrder:    j + 1,

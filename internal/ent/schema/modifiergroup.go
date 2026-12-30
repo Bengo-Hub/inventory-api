@@ -27,6 +27,10 @@ func (ModifierGroup) Fields() []ent.Field {
 		field.String("name").
 			NotEmpty().
 			Comment("e.g. Size, Extras, Toppings"),
+		field.String("kind").
+			Optional().
+			MaxLen(32).
+			Comment("What the group is for: preparation, accompaniment, choice, extra or removal. Empty = read from the name (modules/modifierkinds)."),
 		field.Bool("is_required").
 			Default(false).
 			Comment("Must select at least min_selections"),

@@ -360,6 +360,7 @@ func (h *InventoryHandler) parseXLSXModifiers(
 			gID, created, gErr := h.resolveOrCreateModifierGroup(r, tenantID, itemID, modifiers.CreateModifierGroupRequest{
 				ItemID:        itemID,
 				Name:          groupName,
+				Kind:          strings.ToLower(col(nil, "kind")),
 				IsRequired:    isReq,
 				MinSelections: minSel,
 				MaxSelections: maxSel,
@@ -425,11 +426,14 @@ func (h *InventoryHandler) parseXLSXModifiers(
 			isDefault := parseBool(col(nil, "is_default"), false)
 			dispOrd   := parseInt(col(nil, "display_order"), 1)
 			optSKU    := col(nil, "option_sku")
+			deductQty, _ := strconv.ParseFloat(col(nil, "deduction_qty"), 64) // blank = one stock unit
 
 			optCreated, optErr := h.resolveOrCreateModifierOption(r, tenantID, groupID, modifiers.CreateModifierOptionRequest{
 				Name:            optionName,
 				SKU:             optSKU,
 				PriceAdjustment: priceAdj,
+				DeductionQty:    deductQty,
+				DeductionUnit:   col(nil, "deduction_unit"),
 				IsDefault:       isDefault,
 				IsActive:        true,
 				DisplayOrder:    dispOrd,

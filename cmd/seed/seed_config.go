@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 
@@ -12,6 +13,7 @@ import (
 	entrlc "github.com/bengobox/inventory-service/internal/ent/ratelimitconfig"
 	entsvc "github.com/bengobox/inventory-service/internal/ent/serviceconfig"
 	"github.com/bengobox/inventory-service/internal/http/handlers"
+	"github.com/bengobox/inventory-service/internal/modules/modifierkinds"
 )
 
 // ---------------------------------------------------------------------------
@@ -139,6 +141,17 @@ var serviceConfigDefs = []serviceConfigDef{
 	{"inventory.default_currency", "KES", "string", "Default currency for cost tracking", false},
 	{"inventory.enable_multi_warehouse", "true", "bool", "Enable multi-warehouse support", false},
 	{"inventory.screensaver_idle_timeout_seconds", "300", "int", "Idle time (seconds) before the branded screensaver shows; tenant default", false},
+	{modifierkinds.KindsConfigKey, mustJSON(modifierkinds.Defaults()), "json", "Names of the modifier kinds and the words printed in front of the chosen options; tenant default", false},
+	{modifierkinds.SetsConfigKey, mustJSON(modifierkinds.DefaultSets()), "json", "Ready-made modifier groups a company can add to many dishes at once; tenant default", false},
+}
+
+// mustJSON encodes a built-in default. The values are plain structs, so it cannot fail.
+func mustJSON(v any) string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
 }
 
 func seedServiceConfigs(ctx context.Context, client *ent.Client) error {

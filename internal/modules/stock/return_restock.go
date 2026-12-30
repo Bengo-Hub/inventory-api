@@ -194,7 +194,7 @@ func mergeReturnLines(in []ReturnRestockLine) []ReturnRestockLine {
 }
 
 // consumedSKUs reports which returned SKUs have original (non-reversal) consumption recorded on
-// the order, matched the same way ReverseConsumption matches them (finished item or recipe SKU).
+// the order, matched the same way ReverseConsumption matches them (soldSKU).
 // One indexed query on (tenant_id, order_id), bounded by the order's own lines.
 func (s *Service) consumedSKUs(ctx context.Context, tenantID, orderID uuid.UUID, lines []ReturnRestockLine) (map[string]bool, error) {
 	skus := make([]string, 0, len(lines))
@@ -221,10 +221,7 @@ func (s *Service) consumedSKUs(ctx context.Context, tenantID, orderID uuid.UUID,
 		if r.Reason == reversalReason {
 			continue
 		}
-		out[r.FinishedItemSku] = true
-		if r.RecipeSku != "" {
-			out[r.RecipeSku] = true
-		}
+		out[soldSKU(r.FinishedItemSku, r.RecipeSku)] = true
 	}
 	return out, nil
 }

@@ -1320,50 +1320,6 @@ func (s *Service) resolveStockSKU(ctx context.Context, tenantID uuid.UUID, sku s
 	return sku
 }
 
-// modifierConsumption expands the selected modifier options on a line into stock-consumption
-// lines, scaled by the line quantity. Each modifier option resolves to a consumable SKU (its
-// own sku, or — when only the option id is sent — looked up from the ModifierOption table,
-// since inventory owns the option→SKU mapping). The resolved SKU is then run through the same
-// variant→parent + BOM explosion as any item, so a modifier that is itself a recipe explodes.
-// Best-effort per modifier: an option without a SKU (price-only, e.g. "No Sauce") is skipped.
-func (s *Service) modifierConsumption(ctx context.Context, tenantID, warehouseID uuid.UUID, mods []ModifierLine, lineQty float64) []explodedIngredient {
-	var out []explodedIngredient
-	for _, m := range mods {
-		sku := m.SKU
-		// perUnit is how much of sku ONE selection of this option consumes (e.g. 20 for 20g
-		// of honey on "Extra Honey") — authoritative source is the option's own deduction_qty,
-		// NOT the caller-sent Quantity: every known caller (pos-api's sale-finalized event)
-		// actually populates Quantity with the PARENT LINE's quantity, not a per-unit amount,
-		// which would double-count once multiplied by lineQty below. Only fall back to the
-		// caller's Quantity when the option can't be resolved at all (bare-sku legacy callers).
-		perUnit := m.Quantity
-		if m.InventoryModifierOptionID != "" {
-			if oid, perr := uuid.Parse(m.InventoryModifierOptionID); perr == nil {
-				if opt, oerr := s.client.ModifierOption.Get(ctx, oid); oerr == nil {
-					if sku == "" {
-						sku = opt.Sku
-					}
-					perUnit = opt.DeductionQty
-				}
-			}
-		}
-		if sku == "" {
-			continue
-		}
-		if perUnit <= 0 {
-			perUnit = 1
-		}
-		qty := perUnit * lineQty
-		stockSKU := s.resolveStockSKU(ctx, tenantID, sku)
-		if ings, isBOM := s.explodeBOM(ctx, tenantID, warehouseID, stockSKU, qty); isBOM {
-			out = append(out, ings...)
-		} else {
-			out = append(out, explodedIngredient{SKU: stockSKU, Quantity: qty})
-		}
-	}
-	return out
-}
-
 // explodedIngredient + explodeBOM live in bom.go: the ONE shared BOM-explosion path
 // (unit conversion, content-per-unit bridge, sub-recipe backflush, waste factor) used
 // by reservations, S2S consumption and the POS sale-finalized consumer alike.
@@ -1491,7 +1447,8 @@ func (s *Service) CreateReservation(ctx context.Context, tenantID uuid.UUID, req
 		// then expand recipe/BOM into raw ingredients before reserving. If the SKU has no
 		// recipe, falls back to a direct reservation against the resolved (parent) SKU.
 		stockSKU := s.resolveStockSKU(ctx, tenantID, ri.SKU)
-		ingredientsToReserve, isBOM := s.explodeBOM(ctx, tenantID, whID, stockSKU, ri.Quantity)
+		choices := s.choicesOf(ctx, tenantID, whID, ri.Modifiers, ri.Quantity)
+		ingredientsToReserve, isBOM := s.explodeBOM(ctx, tenantID, whID, stockSKU, ri.Quantity, choices.leaveOut)
 		if !isBOM {
 			ingredientsToReserve = []explodedIngredient{{SKU: stockSKU, Quantity: ri.Quantity}}
 		}
@@ -1539,7 +1496,7 @@ func (s *Service) CreateReservation(ctx context.Context, tenantID uuid.UUID, req
 		// Reserve selected modifier stock (e.g. "Extra Cheese") as additional ingredient
 		// lines, so ordering S2S reservations deduct modifier stock the same way POS sales
 		// do. Recorded as their own reserved-item entries for audit/release.
-		for _, ming := range s.modifierConsumption(ctx, tenantID, whID, ri.Modifiers, ri.Quantity) {
+		for _, ming := range choices.extra {
 			reserveQty, availableQty, ingFully, skipped, rerr := s.reserveIngredient(ctx, tx, tenantID, whID, ming, cfg, oversell)
 			if rerr != nil {
 				return nil, rerr
@@ -2160,12 +2117,14 @@ func (s *Service) RecordConsumption(ctx context.Context, tenantID uuid.UUID, req
 	// instead of its ingredients.
 	flattened := make([]explodedIngredient, 0, len(req.Items))
 	for _, ci := range req.Items {
+		choices := s.choicesOf(ctx, tenantID, whID, ci.Modifiers, ci.Quantity)
+
 		// A non-depleting menu item is never exploded: its usage is recorded
 		// theoretically (AvT reporting) but no ingredient stock moves. Its modifiers
 		// still deduct below — modifier items carry their own tracking mode.
 		if itm, ierr := s.ResolveItemBySKU(ctx, tenantID, ci.SKU); ierr == nil && s.saleNonDepleting(ctx, itm, cfg) {
 			flattened = append(flattened, explodedIngredient{SKU: itm.Sku, Quantity: ci.Quantity, Theoretical: true, RequestedUOM: ci.UOM, FinishedItemSKU: itm.Sku})
-			for _, ming := range s.modifierConsumption(ctx, tenantID, whID, ci.Modifiers, ci.Quantity) {
+			for _, ming := range choices.extra {
 				ming.FinishedItemSKU = itm.Sku
 				flattened = append(flattened, ming)
 			}
@@ -2175,7 +2134,7 @@ func (s *Service) RecordConsumption(ctx context.Context, tenantID uuid.UUID, req
 		// Map a variant SKU to its parent (real items unchanged) so both the BOM
 		// explosion and the direct fallback deduct the parent item's balance.
 		stockSKU := s.resolveStockSKU(ctx, tenantID, ci.SKU)
-		ingredients, isBOM := s.explodeBOM(ctx, tenantID, whID, stockSKU, ci.Quantity)
+		ingredients, isBOM := s.explodeBOM(ctx, tenantID, whID, stockSKU, ci.Quantity, choices.leaveOut)
 		if !isBOM {
 			// Direct line — convert a sale-line UOM (e.g. a 30 ml pour of a bottle
 			// stocked in pieces) into the item's stock unit when one is provided. Also
@@ -2235,7 +2194,7 @@ func (s *Service) RecordConsumption(ctx context.Context, tenantID uuid.UUID, req
 		}
 		// Consume selected modifier stock as additional lines (mirrors POS sale backflush
 		// and the reservation path), so ordering S2S consumption deducts modifier stock.
-		for _, ming := range s.modifierConsumption(ctx, tenantID, whID, ci.Modifiers, ci.Quantity) {
+		for _, ming := range choices.extra {
 			ming.FinishedItemSKU = stockSKU
 			flattened = append(flattened, ming)
 		}

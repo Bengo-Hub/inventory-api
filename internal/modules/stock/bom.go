@@ -207,15 +207,19 @@ func ConvertToStockUnit(itm *ent.Item, qty float64, fromUOM string) (float64, bo
 // deducts the prepared item's stock when any exists at the warehouse; otherwise it
 // backflushes: the sub-recipe's own BOM is exploded (depth-capped) so tenants that
 // don't record prep batches still deplete raw materials.
-func (s *Service) explodeBOM(ctx context.Context, tenantID, warehouseID uuid.UUID, sku string, portionsRequested float64) ([]explodedIngredient, bool) {
-	return s.explodeBOMDepth(ctx, tenantID, warehouseID, sku, portionsRequested, 0, uuid.Nil, "")
+//
+// leaveOut names ingredients the customer asked to leave out ("No onions"). Their recipe lines
+// are skipped at every level; a sub-recipe that is left out skips everything in it. nil keeps
+// the whole recipe.
+func (s *Service) explodeBOM(ctx context.Context, tenantID, warehouseID uuid.UUID, sku string, portionsRequested float64, leaveOut map[string]bool) ([]explodedIngredient, bool) {
+	return s.explodeBOMDepth(ctx, tenantID, warehouseID, sku, portionsRequested, leaveOut, 0, uuid.Nil, "")
 }
 
 // topRecipeID/topRecipeSKU are uuid.Nil/"" on the initial (depth-0) call — the function
 // establishes them from the recipe it resolves and passes them down unchanged through any
 // sub-recipe backflush recursion, so every returned ingredient attributes to the ORIGINAL
 // menu recipe, not an intermediate prep recipe.
-func (s *Service) explodeBOMDepth(ctx context.Context, tenantID, warehouseID uuid.UUID, sku string, portionsRequested float64, depth int, topRecipeID uuid.UUID, topRecipeSKU string) ([]explodedIngredient, bool) {
+func (s *Service) explodeBOMDepth(ctx context.Context, tenantID, warehouseID uuid.UUID, sku string, portionsRequested float64, leaveOut map[string]bool, depth int, topRecipeID uuid.UUID, topRecipeSKU string) ([]explodedIngredient, bool) {
 	// A variant SKU has no recipe of its own — it shares the parent item's BOM. Resolve
 	// to the parent's SKU so the recipe lookup hits (a real-item SKU passes through).
 	sku = s.resolveStockSKU(ctx, tenantID, sku)
@@ -249,6 +253,9 @@ func (s *Service) explodeBOMDepth(ctx context.Context, tenantID, warehouseID uui
 
 	ingredients := make([]explodedIngredient, 0, len(r.Edges.Ingredients))
 	for _, ing := range r.Edges.Ingredients {
+		if leaveOut[ing.ItemSku] {
+			continue
+		}
 		// Scale by (portions / outputQty), keeping fractions, and include the line's
 		// waste factor so stock depletion matches the costed theoretical usage.
 		qty := ing.Quantity * (1 + ing.WastePercent/100) / outputQty * portionsRequested
@@ -267,7 +274,7 @@ func (s *Service) explodeBOMDepth(ctx context.Context, tenantID, warehouseID uui
 				// (a 480 ml lemon-juice batch has output_qty 480, unit ml).
 				subQty, ok := ConvertToStockUnit(ingItem, qty, ing.UnitOfMeasure)
 				if ok {
-					if subIngs, isBOM := s.explodeBOMDepth(ctx, tenantID, warehouseID, ing.Edges.SubRecipe.Sku, subQty, depth+1, topRecipeID, topRecipeSKU); isBOM {
+					if subIngs, isBOM := s.explodeBOMDepth(ctx, tenantID, warehouseID, ing.Edges.SubRecipe.Sku, subQty, leaveOut, depth+1, topRecipeID, topRecipeSKU); isBOM {
 						ingredients = append(ingredients, subIngs...)
 						continue
 					}

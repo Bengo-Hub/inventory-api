@@ -2,18 +2,19 @@ package modifiers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	events "github.com/Bengo-Hub/shared-events"
 	"github.com/bengobox/inventory-service/internal/ent"
 	entitem "github.com/bengobox/inventory-service/internal/ent/item"
 	"github.com/bengobox/inventory-service/internal/ent/modifiergroup"
 	"github.com/bengobox/inventory-service/internal/ent/modifieroption"
+	"github.com/bengobox/inventory-service/internal/modules/modifierkinds"
 )
 
 // ModifierGroupDTO represents a modifier group with its options.
@@ -24,6 +25,13 @@ type ModifierGroupDTO struct {
 	ItemName      string              `json:"item_name,omitempty"`
 	ItemSKU       string              `json:"item_sku,omitempty"`
 	Name          string              `json:"name"`
+	// Kind says what the group is for (modules/modifierkinds). KindChosen is false when it was read
+	// from the group's name because nobody has chosen one.
+	Kind       string `json:"kind"`
+	KindLabel  string `json:"kind_label"`
+	KindChosen bool   `json:"kind_chosen"`
+	// LineLabel is printed in front of the chosen options on a docket or receipt ("With").
+	LineLabel     string              `json:"line_label"`
 	IsRequired    bool                `json:"is_required"`
 	MinSelections int                 `json:"min_selections"`
 	MaxSelections int                 `json:"max_selections"`
@@ -55,8 +63,10 @@ type ModifierOptionDTO struct {
 // Options may be supplied inline — they are created atomically with the group
 // (the standalone Modifiers page sends the whole group+options in one call).
 type CreateModifierGroupRequest struct {
-	ItemID        uuid.UUID                     `json:"item_id"`
-	Name          string                        `json:"name"`
+	ItemID uuid.UUID `json:"item_id"`
+	Name   string    `json:"name"`
+	// Kind is one of the modifierkinds codes. Empty lets the name decide.
+	Kind          string                        `json:"kind,omitempty"`
 	IsRequired    bool                          `json:"is_required"`
 	MinSelections int                           `json:"min_selections"`
 	MaxSelections int                           `json:"max_selections"`
@@ -65,10 +75,11 @@ type CreateModifierGroupRequest struct {
 }
 
 // UpdateModifierGroupRequest is the request body for updating a modifier group.
-// A non-nil Options replaces the group's full option set (delete + recreate);
-// nil leaves existing options untouched.
+// A non-nil Options is the group's full option set: options that stay keep their id, so an open
+// bill or a cart that already chose one still moves its stock. nil leaves the options untouched.
 type UpdateModifierGroupRequest struct {
 	Name          *string                        `json:"name,omitempty"`
+	Kind          *string                        `json:"kind,omitempty"`
 	IsRequired    *bool                          `json:"is_required,omitempty"`
 	MinSelections *int                           `json:"min_selections,omitempty"`
 	MaxSelections *int                           `json:"max_selections,omitempty"`
@@ -78,6 +89,8 @@ type UpdateModifierGroupRequest struct {
 
 // CreateModifierOptionRequest is the request body for creating a modifier option.
 type CreateModifierOptionRequest struct {
+	// ID names the option to keep when a whole group is saved. Without it the name decides.
+	ID              *uuid.UUID `json:"id,omitempty"`
 	Name            string  `json:"name"`
 	SKU             string  `json:"sku,omitempty"`
 	PriceAdjustment float64 `json:"price_adjustment"`
@@ -118,14 +131,22 @@ func NewService(client *ent.Client, log *zap.Logger) *Service {
 func (s *Service) ListAllModifierGroups(ctx context.Context, tenantID uuid.UUID, limit, offset int, search string) ([]ModifierGroupDTO, int, error) {
 	q := s.client.ModifierGroup.Query().Where(modifiergroup.TenantID(tenantID))
 	if search != "" {
-		q = q.Where(modifiergroup.NameContainsFold(search))
+		q = q.Where(modifiergroup.Or(
+			modifiergroup.NameContainsFold(search),
+			modifiergroup.HasItemWith(entitem.Or(entitem.NameContainsFold(search), entitem.SkuContainsFold(search))),
+		))
 	}
 	total, _ := q.Clone().Count(ctx)
+	// Dish by dish, with the id last so a page never repeats or skips a group.
 	groups, err := q.
 		WithOptions(func(oq *ent.ModifierOptionQuery) {
 			oq.Order(ent.Asc(modifieroption.FieldDisplayOrder))
 		}).
-		Order(ent.Asc(modifiergroup.FieldDisplayOrder)).
+		Order(
+			modifiergroup.ByItemField(entitem.FieldName),
+			modifiergroup.ByDisplayOrder(),
+			modifiergroup.ByID(),
+		).
 		Limit(limit).
 		Offset(offset).
 		All(ctx)
@@ -141,15 +162,16 @@ func (s *Service) ListAllModifierGroups(ctx context.Context, tenantID uuid.UUID,
 	type itemInfo struct{ name, sku string }
 	itemMap := make(map[uuid.UUID]itemInfo, len(itemIDs))
 	if len(itemIDs) > 0 {
-		items, _ := s.client.Item.Query().Where(entitem.IDIn(itemIDs...)).All(ctx)
+		items, _ := s.client.Item.Query().Where(entitem.TenantID(tenantID), entitem.IDIn(itemIDs...)).All(ctx)
 		for _, it := range items {
 			itemMap[it.ID] = itemInfo{it.Name, it.Sku}
 		}
 	}
 
+	words := s.wording(ctx, tenantID)
 	dtos := make([]ModifierGroupDTO, len(groups))
 	for i, g := range groups {
-		dto := s.mapGroupToDTO(g)
+		dto := s.mapGroupToDTO(g, words)
 		if info, ok := itemMap[g.ItemID]; ok {
 			dto.ItemName = info.name
 			dto.ItemSKU = info.sku
@@ -174,11 +196,16 @@ func (s *Service) GetModifierGroup(ctx context.Context, tenantID, groupID uuid.U
 		return nil, fmt.Errorf("modifiers: get group: %w", err)
 	}
 
-	dto := s.mapGroupToDTO(g)
+	dto := s.mapGroupToDTO(g, s.wording(ctx, tenantID))
 	return &dto, nil
 }
 
-// ListModifierGroups returns modifier groups with options for an item.
+// wording is the company's wording of the kinds.
+func (s *Service) wording(ctx context.Context, tenantID uuid.UUID) modifierkinds.Wording {
+	return modifierkinds.NewWording(modifierkinds.Load(ctx, s.client, tenantID).Kinds)
+}
+
+// ListModifierGroups returns an item's modifier groups with options, in the order of their kinds.
 func (s *Service) ListModifierGroups(ctx context.Context, tenantID, itemID uuid.UUID) ([]ModifierGroupDTO, error) {
 	groups, err := s.client.ModifierGroup.Query().
 		Where(
@@ -194,15 +221,31 @@ func (s *Service) ListModifierGroups(ctx context.Context, tenantID, itemID uuid.
 		return nil, fmt.Errorf("modifiers: list groups: %w", err)
 	}
 
+	words := s.wording(ctx, tenantID)
 	dtos := make([]ModifierGroupDTO, len(groups))
 	for i, g := range groups {
-		dtos[i] = s.mapGroupToDTO(g)
+		dtos[i] = s.mapGroupToDTO(g, words)
 	}
+	sort.SliceStable(dtos, func(i, j int) bool {
+		a, b := dtos[i], dtos[j]
+		return modifierkinds.Less(a.Kind, a.DisplayOrder, a.Name, b.Kind, b.DisplayOrder, b.Name)
+	})
 	return dtos, nil
 }
 
 // CreateModifierGroup creates a new modifier group and publishes an event.
 func (s *Service) CreateModifierGroup(ctx context.Context, tenantID uuid.UUID, req CreateModifierGroupRequest) (*ModifierGroupDTO, error) {
+	if err := checkKind(req.Kind); err != nil {
+		return nil, err
+	}
+	owned, err := s.client.Item.Query().Where(entitem.TenantID(tenantID), entitem.ID(req.ItemID)).Exist(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("modifiers: find item: %w", err)
+	}
+	if !owned {
+		return nil, &modifierkinds.ValidationError{Message: "The item was not found"}
+	}
+
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("modifiers: begin transaction: %w", err)
@@ -217,6 +260,7 @@ func (s *Service) CreateModifierGroup(ctx context.Context, tenantID uuid.UUID, r
 		SetTenantID(tenantID).
 		SetItemID(req.ItemID).
 		SetName(req.Name).
+		SetKind(req.Kind).
 		SetIsRequired(req.IsRequired).
 		SetMinSelections(req.MinSelections).
 		SetMaxSelections(req.MaxSelections).
@@ -244,15 +288,32 @@ func (s *Service) CreateModifierGroup(ctx context.Context, tenantID uuid.UUID, r
 	return s.GetModifierGroup(ctx, tenantID, g.ID)
 }
 
+// checkKind refuses a kind that does not exist. Empty is fine: the group's name decides then.
+func checkKind(kind string) error {
+	if kind == "" || modifierkinds.Valid(kind) {
+		return nil
+	}
+	return &modifierkinds.ValidationError{Message: fmt.Sprintf("%q is not a kind of modifier group", kind)}
+}
+
 // createOptions inserts a set of options for a group inside the caller's transaction.
 func createOptions(ctx context.Context, tx *ent.Tx, groupID uuid.UUID, opts []CreateModifierOptionRequest) error {
+	creates := optionCreates(tx, groupID, opts)
+	if len(creates) == 0 {
+		return nil
+	}
+	if _, err := tx.ModifierOption.CreateBulk(creates...).Save(ctx); err != nil {
+		return fmt.Errorf("modifiers: create options: %w", err)
+	}
+	return nil
+}
+
+// optionCreates builds the inserts of a group's options. Options without a name are left out.
+func optionCreates(tx *ent.Tx, groupID uuid.UUID, opts []CreateModifierOptionRequest) []*ent.ModifierOptionCreate {
+	creates := make([]*ent.ModifierOptionCreate, 0, len(opts))
 	for j, opt := range opts {
 		if opt.Name == "" {
 			continue
-		}
-		order := opt.DisplayOrder
-		if order == 0 {
-			order = j + 1
 		}
 		b := tx.ModifierOption.Create().
 			SetGroupID(groupID).
@@ -260,7 +321,7 @@ func createOptions(ctx context.Context, tx *ent.Tx, groupID uuid.UUID, opts []Cr
 			SetPriceAdjustment(opt.PriceAdjustment).
 			SetIsDefault(opt.IsDefault).
 			SetIsActive(opt.IsActive).
-			SetDisplayOrder(order)
+			SetDisplayOrder(orderOf(opt, j))
 		if opt.SKU != "" {
 			b.SetSku(opt.SKU)
 		}
@@ -270,15 +331,102 @@ func createOptions(ctx context.Context, tx *ent.Tx, groupID uuid.UUID, opts []Cr
 		if opt.DeductionUnit != "" {
 			b.SetDeductionUnit(opt.DeductionUnit)
 		}
-		if _, err := b.Save(ctx); err != nil {
-			return fmt.Errorf("modifiers: create option %q: %w", opt.Name, err)
+		creates = append(creates, b)
+	}
+	return creates
+}
+
+// orderOf is an option's place in its group: the one sent, else its place in the list.
+func orderOf(opt CreateModifierOptionRequest, index int) int {
+	if opt.DisplayOrder != 0 {
+		return opt.DisplayOrder
+	}
+	return index + 1
+}
+
+// pairOptions finds which stored option each sent one is: by id, else by name. Stored options that
+// nobody sent are the ones to remove. Pure for tests.
+func pairOptions(stored []*ent.ModifierOption, sent []CreateModifierOptionRequest) (pairs map[int]*ent.ModifierOption, gone []uuid.UUID) {
+	pairs = make(map[int]*ent.ModifierOption, len(sent))
+	taken := make(map[uuid.UUID]bool, len(stored))
+	match := func(same func(*ent.ModifierOption, CreateModifierOptionRequest) bool) {
+		for i, opt := range sent {
+			if pairs[i] != nil || opt.Name == "" {
+				continue
+			}
+			for _, st := range stored {
+				if !taken[st.ID] && same(st, opt) {
+					pairs[i], taken[st.ID] = st, true
+					break
+				}
+			}
 		}
 	}
-	return nil
+	match(func(st *ent.ModifierOption, opt CreateModifierOptionRequest) bool {
+		return opt.ID != nil && *opt.ID == st.ID
+	})
+	match(func(st *ent.ModifierOption, opt CreateModifierOptionRequest) bool {
+		return strings.EqualFold(strings.TrimSpace(st.Name), strings.TrimSpace(opt.Name))
+	})
+	for _, st := range stored {
+		if !taken[st.ID] {
+			gone = append(gone, st.ID)
+		}
+	}
+	return pairs, gone
+}
+
+// saveOptions makes a group's options equal to the sent list. Options that stay are changed in
+// place and keep their id. The amount taken from stock and its unit change together, and stay as
+// they are when no amount is sent.
+func saveOptions(ctx context.Context, tx *ent.Tx, groupID uuid.UUID, sent []CreateModifierOptionRequest) error {
+	stored, err := tx.ModifierOption.Query().
+		Where(modifieroption.GroupID(groupID)).
+		Order(ent.Asc(modifieroption.FieldDisplayOrder)).
+		All(ctx)
+	if err != nil {
+		return fmt.Errorf("modifiers: load options: %w", err)
+	}
+	pairs, gone := pairOptions(stored, sent)
+	if len(gone) > 0 {
+		if _, err := tx.ModifierOption.Delete().
+			Where(modifieroption.GroupID(groupID), modifieroption.IDIn(gone...)).
+			Exec(ctx); err != nil {
+			return fmt.Errorf("modifiers: remove options: %w", err)
+		}
+	}
+	added := make([]CreateModifierOptionRequest, 0)
+	for i, opt := range sent {
+		opt.DisplayOrder = orderOf(opt, i)
+		st := pairs[i]
+		if st == nil {
+			added = append(added, opt)
+			continue
+		}
+		b := tx.ModifierOption.UpdateOneID(st.ID).
+			SetName(opt.Name).
+			SetSku(opt.SKU).
+			SetPriceAdjustment(opt.PriceAdjustment).
+			SetIsDefault(opt.IsDefault).
+			SetIsActive(opt.IsActive).
+			SetDisplayOrder(opt.DisplayOrder)
+		if opt.DeductionQty > 0 {
+			b.SetDeductionQty(opt.DeductionQty).SetDeductionUnit(opt.DeductionUnit)
+		}
+		if err := b.Exec(ctx); err != nil {
+			return fmt.Errorf("modifiers: update option %q: %w", opt.Name, err)
+		}
+	}
+	return createOptions(ctx, tx, groupID, added)
 }
 
 // UpdateModifierGroup updates an existing modifier group.
 func (s *Service) UpdateModifierGroup(ctx context.Context, tenantID, groupID uuid.UUID, req UpdateModifierGroupRequest) (*ModifierGroupDTO, error) {
+	if req.Kind != nil {
+		if err := checkKind(*req.Kind); err != nil {
+			return nil, err
+		}
+	}
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("modifiers: begin transaction: %w", err)
@@ -294,6 +442,9 @@ func (s *Service) UpdateModifierGroup(ctx context.Context, tenantID, groupID uui
 
 	if req.Name != nil {
 		builder.SetName(*req.Name)
+	}
+	if req.Kind != nil {
+		builder.SetKind(*req.Kind)
 	}
 	if req.IsRequired != nil {
 		builder.SetIsRequired(*req.IsRequired)
@@ -313,15 +464,9 @@ func (s *Service) UpdateModifierGroup(ctx context.Context, tenantID, groupID uui
 		return nil, fmt.Errorf("modifiers: update group: %w", err)
 	}
 
-	// Full option-set replacement when the client sent options (the Modifiers page
-	// edits the whole group in one call). nil leaves existing options untouched.
+	// The Modifiers page edits the whole group in one call and sends every option.
 	if req.Options != nil {
-		if _, err = tx.ModifierOption.Delete().
-			Where(modifieroption.GroupID(groupID)).
-			Exec(ctx); err != nil {
-			return nil, fmt.Errorf("modifiers: replace options: %w", err)
-		}
-		if err = createOptions(ctx, tx, groupID, *req.Options); err != nil {
+		if err = saveOptions(ctx, tx, groupID, *req.Options); err != nil {
 			return nil, err
 		}
 	}
@@ -545,48 +690,28 @@ func (s *Service) DeleteModifierOption(ctx context.Context, tenantID, optionID u
 
 // publishItemUpdatedEvent writes an outbox event when modifiers change.
 func (s *Service) publishItemUpdatedEvent(ctx context.Context, tx *ent.Tx, tenantID, itemID uuid.UUID, reason string) error {
-	event := &events.Event{
-		ID:            uuid.New(),
-		TenantID:      tenantID,
-		AggregateType: "inventory",
-		AggregateID:   itemID,
-		EventType:     "item.updated",
-		Payload: map[string]any{
-			"item_id": itemID,
-			"reason":  reason,
-		},
-		Timestamp: time.Now().UTC(),
-	}
-
-	payload, err := event.ToJSON()
+	record, err := itemUpdatedRecord(tx, tenantID, itemID, reason)
 	if err != nil {
-		return fmt.Errorf("modifiers: marshal event: %w", err)
+		return err
 	}
-
-	_, err = tx.OutboxEvent.Create().
-		SetID(event.ID).
-		SetTenantID(tenantID).
-		SetAggregateType(event.AggregateType).
-		SetAggregateID(event.AggregateID.String()).
-		SetEventType(event.EventType).
-		SetPayload(json.RawMessage(payload)).
-		SetStatus("PENDING").
-		SetCreatedAt(event.Timestamp).
-		Save(ctx)
-	if err != nil {
+	if _, err := record.Save(ctx); err != nil {
 		return fmt.Errorf("modifiers: create outbox record: %w", err)
 	}
-
 	return nil
 }
 
 // mapGroupToDTO maps an ent ModifierGroup to a DTO.
-func (s *Service) mapGroupToDTO(g *ent.ModifierGroup) ModifierGroupDTO {
+func (s *Service) mapGroupToDTO(g *ent.ModifierGroup, words modifierkinds.Wording) ModifierGroupDTO {
+	kind, label, lineLabel := words.Describe(g.Kind, g.Name)
 	dto := ModifierGroupDTO{
 		ID:            g.ID,
 		TenantID:      g.TenantID,
 		ItemID:        g.ItemID,
 		Name:          g.Name,
+		Kind:          kind,
+		KindLabel:     label,
+		KindChosen:    modifierkinds.Valid(g.Kind),
+		LineLabel:     lineLabel,
 		IsRequired:    g.IsRequired,
 		MinSelections: g.MinSelections,
 		MaxSelections: g.MaxSelections,

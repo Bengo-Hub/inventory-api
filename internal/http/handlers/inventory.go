@@ -139,6 +139,7 @@ type ModifiersServicer interface {
 	CreateModifierGroup(ctx context.Context, tenantID uuid.UUID, req modifiers.CreateModifierGroupRequest) (*modifiers.ModifierGroupDTO, error)
 	UpdateModifierGroup(ctx context.Context, tenantID, groupID uuid.UUID, req modifiers.UpdateModifierGroupRequest) (*modifiers.ModifierGroupDTO, error)
 	DeleteModifierGroup(ctx context.Context, tenantID, groupID uuid.UUID) error
+	AttachModifierGroup(ctx context.Context, tenantID uuid.UUID, req modifiers.AttachGroupRequest) (*modifiers.AttachGroupResult, error)
 	CreateModifierOption(ctx context.Context, tenantID, groupID uuid.UUID, req modifiers.CreateModifierOptionRequest) (*modifiers.ModifierOptionDTO, error)
 	UpdateModifierOption(ctx context.Context, tenantID, optionID uuid.UUID, req modifiers.UpdateModifierOptionRequest) (*modifiers.ModifierOptionDTO, error)
 	DeleteModifierOption(ctx context.Context, tenantID, optionID uuid.UUID) error
@@ -417,6 +418,9 @@ func (h *InventoryHandler) RegisterRoutes(r chi.Router) {
 		inv.Get("/modifier-groups", h.ListAllModifierGroups)
 		inv.Get("/modifier-groups/{id}", h.GetModifierGroup)
 		inv.Get("/items/{itemId}/modifier-groups", h.ListModifierGroups)
+		inv.Get("/modifier-setup", h.GetModifierSetup)
+		inv.With(perm(rbac.PermVariantsChange)).Put("/modifier-setup", h.UpdateModifierSetup)
+		inv.With(perm(rbac.PermVariantsAdd)).Post("/modifier-groups/attach", h.AttachModifierGroup)
 		inv.With(perm(rbac.PermVariantsAdd)).Post("/modifier-groups", h.CreateModifierGroup)
 		inv.With(perm(rbac.PermVariantsChange)).Put("/modifier-groups/{id}", h.UpdateModifierGroup)
 		inv.With(perm(rbac.PermVariantsDelete)).Delete("/modifier-groups/{id}", h.DeleteModifierGroup)
