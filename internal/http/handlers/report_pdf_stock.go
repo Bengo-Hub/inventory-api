@@ -6,9 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	docs "github.com/Bengo-Hub/reports"
 	"go.uber.org/zap"
-
-	"github.com/bengobox/inventory-service/internal/modules/docs"
 )
 
 // StockExportPDF renders the current stock-levels list (subject to the same filters as the
@@ -42,7 +41,7 @@ func (h *InventoryExtrasHandler) StockExportPDF(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusServiceUnavailable, "DOC_SVC_UNAVAILABLE", "Document service not configured")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return

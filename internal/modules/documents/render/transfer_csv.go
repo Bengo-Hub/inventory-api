@@ -14,7 +14,7 @@ import (
 // to the SAME column count as the item table header: a CSV mixing row widths reads fine in Excel
 // but breaks strict readers (Go's encoding/csv included, with its default FieldsPerRecord check),
 // so this keeps a single uniform table shape throughout instead of the "flattened memo" style
-// modules/docs' report CSV uses (that one is fine be looser about it — it's read by people opening
+// the shared report engine's CSV uses (that one is fine be looser about it — it's read by people opening
 // it in Excel, never re-ingested — but a document export should hold up under either use).
 func RenderTransferCSV(d *TransferDoc) ([]byte, error) {
 	showReceived := false

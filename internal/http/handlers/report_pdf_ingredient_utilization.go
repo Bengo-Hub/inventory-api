@@ -6,9 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	docs "github.com/Bengo-Hub/reports"
 	"go.uber.org/zap"
-
-	"github.com/bengobox/inventory-service/internal/modules/docs"
 )
 
 // IngredientUtilizationReportPDF renders the ingredient utilization report (summary + recipe
@@ -41,7 +40,7 @@ func (h *InventoryExtrasHandler) IngredientUtilizationReportPDF(w http.ResponseW
 		writeError(w, http.StatusServiceUnavailable, "DOC_SVC_UNAVAILABLE", "Document service not configured")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return
@@ -117,9 +116,10 @@ func (h *InventoryExtrasHandler) IngredientUtilizationReportPDF(w http.ResponseW
 				docs.BoldText("Total"), docs.Text(""), docs.BoldText(formatMoney(summary.ConsumedCost)), docs.Text(""),
 			},
 		}, {
-			Kind:  docs.SectionChart,
-			Title: "Top Recipes by Quantity Consumed",
-			Bars:  bars,
+			Kind:       docs.SectionChart,
+			Title:      "Top Recipes by Quantity Consumed",
+			Bars:       bars,
+			Horizontal: true, // recipe names are long
 		}},
 	}
 	applyBranding(rep, h.docSvc.GetBranding(ctx, tenantID, reportOutlet(r)))

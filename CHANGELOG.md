@@ -6,6 +6,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 
 ## [Unreleased]
 
+### Changed (2027-01-02 - Reports cut nothing)
+- The report documents use the shared report engine `github.com/Bengo-Hub/reports` instead of a copy of it in `internal/modules/docs`. Long names, captions and labels wrap, amounts stay in one piece, accented names print correctly, and `?format=` also takes `xlsx` and `docx`.
+
 ### Fixed (2026-12-29 - Fixed assets and the books)
 - `GET /inventory/asset-classes` reads the capital allowance classes from treasury-api. Two of the classes written in the asset form did not exist there, so such an asset would never have earned an allowance.
 - A change of an asset's name, class or purchase date goes to treasury (`inventory.asset.updated`). An asset registered without a cost can get it later; a cost that is booked stays as it is.

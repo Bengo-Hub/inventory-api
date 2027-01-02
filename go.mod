@@ -36,6 +36,8 @@ require (
 	nhooyr.io/websocket v1.8.7
 )
 
+require github.com/Bengo-Hub/reports v0.5.1
+
 require (
 	github.com/KyleBanks/depth v1.2.1 // indirect
 	github.com/PuerkitoBio/purell v1.1.1 // indirect

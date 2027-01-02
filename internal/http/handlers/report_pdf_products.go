@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	docs "github.com/Bengo-Hub/reports"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	"github.com/bengobox/inventory-service/internal/modules/docs"
 	"github.com/bengobox/inventory-service/internal/modules/items"
 )
 
@@ -49,7 +49,7 @@ func (h *InventoryHandler) ProductsExportPDF(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "INVALID_TENANT", "Invalid tenant ID")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return

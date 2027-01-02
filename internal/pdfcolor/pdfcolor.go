@@ -1,10 +1,6 @@
-// Package pdfcolor is the single source of the tenant-brand color math shared by every A4 PDF
-// renderer in inventory-api ([modules/docs]'s tabular reports and [modules/documents/render]'s
-// business documents — purchase orders, stock transfers/delivery notes, goods receipts, etc.).
-// Both engines used to carry their own copy of this arithmetic (hexToRGB/darken/lighten/clamp),
-// which is exactly the kind of copy-paste drift that let a legibility bug ship in one and not the
-// other; centralizing it here means a fix (like TextSafeDarken below) lands for every document
-// type at once instead of needing to be re-applied per engine.
+// Package pdfcolor is the tenant-brand color math of the business documents in
+// [modules/documents/render]: purchase orders, stock transfers and delivery notes, goods receipts and
+// their spreadsheets. The tabular reports take theirs from the shared report engine.
 package pdfcolor
 
 import (

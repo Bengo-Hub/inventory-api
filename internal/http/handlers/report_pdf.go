@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	docs "github.com/Bengo-Hub/reports"
 	"go.uber.org/zap"
 
-	"github.com/bengobox/inventory-service/internal/modules/docs"
 	"github.com/bengobox/inventory-service/internal/modules/documents"
 	"github.com/bengobox/inventory-service/internal/modules/recipes"
 )
@@ -67,8 +67,7 @@ func applyBranding(rep *docs.Report, b documents.Branding) {
 // streamReportDoc generates the report in the requested format and streams it inline. The filename is
 // "<baseName>-<YYYY-MM-DD>.<ext>". Mirrors the streaming pattern used by GeneratePurchaseOrderPDF.
 func streamReportDoc(w http.ResponseWriter, log *zap.Logger, rep *docs.Report, format docs.Format, baseName string) {
-	svc := &docs.DocumentService{}
-	body, mime, err := svc.Generate(rep, format)
+	body, mime, err := docs.Generate(rep, format)
 	if err != nil {
 		if log != nil {
 			log.Error("report document render failed", zap.String("report", baseName), zap.Error(err))
@@ -76,11 +75,7 @@ func streamReportDoc(w http.ResponseWriter, log *zap.Logger, rep *docs.Report, f
 		writeError(w, http.StatusInternalServerError, "PDF_FAILED", "Failed to render report document")
 		return
 	}
-	ext := "pdf"
-	if format == docs.FormatCSV {
-		ext = "csv"
-	}
-	filename := fmt.Sprintf("%s-%s.%s", baseName, time.Now().Format("2006-01-02"), ext)
+	filename := fmt.Sprintf("%s-%s.%s", baseName, time.Now().Format("2006-01-02"), format.Ext())
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, filename))
 	w.Header().Set("Cache-Control", "no-store")
@@ -140,7 +135,7 @@ func (h *InventoryHandler) StockValuationReportPDF(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "INVALID_TENANT", "Invalid tenant ID")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return
@@ -250,7 +245,7 @@ func (h *InventoryHandler) StockDeadstockReportPDF(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "INVALID_TENANT", "Invalid tenant ID")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return
@@ -348,7 +343,7 @@ func (h *InventoryHandler) StockFastMovingReportPDF(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, "INVALID_TENANT", "Invalid tenant ID")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return
@@ -448,7 +443,7 @@ func (h *InventoryExtrasHandler) FoodCostVarianceReportPDF(w http.ResponseWriter
 		writeError(w, http.StatusServiceUnavailable, "DOC_SVC_UNAVAILABLE", "Document service not configured")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return
@@ -538,7 +533,7 @@ func (h *InventoryExtrasHandler) MenuEngineeringReportPDF(w http.ResponseWriter,
 		writeError(w, http.StatusServiceUnavailable, "DOC_SVC_UNAVAILABLE", "Document service not configured")
 		return
 	}
-	format, err := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, err := docs.ParseFormat(r.URL.Query().Get("format"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_FORMAT", err.Error())
 		return
